@@ -137,8 +137,11 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
             var url = $"{GetBaseUrl(settings)}/api/requests/{Uri.EscapeDataString(audiobook.Asin)}/sources";
 
             // The first call for an uncached book answers state=querying while ABR
-            // runs the Prowlarr search, so give it a couple of chances.
-            for (var attempt = 0; attempt < 4; attempt++)
+            // runs the Prowlarr query. A cold AudioBookBay search goes through
+            // Jackett, which paces requests at 6.1s and fetches two pages before
+            // scraping the trackers - measured at ~24s - so give it ~40s before
+            // falling back to the plain request card.
+            for (var attempt = 0; attempt < 16; attempt++)
             {
                 using var response = await GetAsync(settings, url);
                 if (!response.IsSuccessStatusCode)
@@ -162,7 +165,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
                 if (state == "uncached")
                     return Array.Empty<AudiobookSource>();
 
-                await Task.Delay(TimeSpan.FromSeconds(2));
+                await Task.Delay(TimeSpan.FromSeconds(2.5));
             }
 
             return Array.Empty<AudiobookSource>();
