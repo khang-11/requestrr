@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Radarr;
@@ -349,6 +350,31 @@ namespace Requestrr.WebApi
                 discordSettings.Add("RequestApprovalEmojiDeny", "❌");
                 discordSettings.Add("RequestApprovalEnabled", false);
 
+                File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
+            }
+
+            if (settingsJson.Version.ToString().Equals("2.1.4", StringComparison.InvariantCultureIgnoreCase))
+            {
+                settingsJson.Version = "2.1.5";
+
+                var abrBlankSettings = new AudiobookRequestSettings
+                {
+                    Hostname = string.Empty,
+                    Port = 8000,
+                    ApiKey = string.Empty,
+                    BaseUrl = string.Empty,
+                    UseSSL = false,
+                    MaxResults = 5,
+                };
+
+                var audiobooksClient = new
+                {
+                    Client = "Disabled"
+                };
+
+                ((JObject)settingsJson["DownloadClients"]).Add("AudioBookRequest", JToken.FromObject(abrBlankSettings));
+                ((JObject)settingsJson).Add("Audiobooks", JToken.FromObject(audiobooksClient));
+                ((JObject)settingsJson.ChatClients.Discord).Add("AudiobookRoles", JToken.FromObject(new List<string>()));
                 File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
             }
         }

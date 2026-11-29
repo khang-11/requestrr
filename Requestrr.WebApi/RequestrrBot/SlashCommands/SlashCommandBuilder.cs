@@ -27,7 +27,7 @@ namespace Requestrr.WebApi.RequestrrBot
     {
         public enum CommandType
         {
-            Misc, Movie, Tv, IssueMovie, IssueTv, Music
+            Misc, Movie, Tv, IssueMovie, IssueTv, Music, Audiobook
         }
 
         private static Dictionary<CommandType, List<string>> _commandList = new Dictionary<CommandType, List<string>>();
@@ -107,6 +107,7 @@ namespace Requestrr.WebApi.RequestrrBot
                 { CommandType.IssueMovie, new List<string>() },
                 { CommandType.IssueTv, new List<string>() },
                 { CommandType.Music, new List<string>() },
+                { CommandType.Audiobook, new List<string>() },
                 { CommandType.Misc, new List<string>() }
             };
             var code = File.ReadAllText(Program.CombindPath("SlashCommands.txt"));
@@ -133,6 +134,11 @@ namespace Requestrr.WebApi.RequestrrBot
             code = code.Replace("[REQUEST_MUSIC_ARTIST_OPTION_NAME]", Language.Current.DiscordCommandMusicRequestArtistOptionName);
             code = code.Replace("[REQUEST_MUSIC_ARTIST_OPTION_DESCRIPTION]", Language.Current.DiscordCommandMusicRequestArtistOptionDescription);
 
+            // Spike: audiobook strings are literal (no locale entries yet)
+            code = code.Replace("[REQUEST_AUDIOBOOK_TITLE_DESCRIPTION]", "Search and request an audiobook");
+            code = code.Replace("[REQUEST_AUDIOBOOK_TITLE_OPTION_NAME]", "title");
+            code = code.Replace("[REQUEST_AUDIOBOOK_TITLE_OPTION_DESCRIPTION]", "Title (and optionally the author) of the audiobook");
+
 
             code = code.Replace("[REQUEST_PING_NAME]", Language.Current.DiscordCommandPingRequestName);
             code = code.Replace("[REQUEST_PING_DESCRIPTION]", Language.Current.DiscordCommandPingRequestDescription);
@@ -142,6 +148,7 @@ namespace Requestrr.WebApi.RequestrrBot
             code = code.Replace("[REQUIRED_MOVIE_ROLE_IDS]", string.Join(",", settings.MovieRoles.Select(x => $"{x}UL")));
             code = code.Replace("[REQUIRED_TV_ROLE_IDS]", string.Join(",", settings.TvShowRoles.Select(x => $"{x}UL")));
             code = code.Replace("[REQUIRED_MUSIC_ROLE_IDS]", string.Join(",", settings.MusicRoles.Select(x => $"{x}UL")));
+            code = code.Replace("[REQUIRED_AUDIOBOOK_ROLE_IDS]", string.Join(",", (settings.AudiobookRoles ?? Array.Empty<string>()).Select(x => $"{x}UL")));
             code = code.Replace("[REQUIRED_CHANNEL_IDS]", string.Join(",", settings.MonitoredChannels.Select(x => $"{x}UL")));
 
 
@@ -172,7 +179,7 @@ namespace Requestrr.WebApi.RequestrrBot
             code = code.Replace("[ISSUE_TV_TVDB_OPTION_DESCRIPTION]", Language.Current.DiscordCommandTvIssueTvdbOptionDescription);
 
 
-            if (settings.MovieDownloadClient == DownloadClient.Disabled && settings.TvShowDownloadClient == DownloadClient.Disabled && settings.MusicDownloadClient == DownloadClient.Disabled)
+            if (settings.MovieDownloadClient == DownloadClient.Disabled && settings.TvShowDownloadClient == DownloadClient.Disabled && settings.MusicDownloadClient == DownloadClient.Disabled && settings.AudiobookDownloadClient == DownloadClient.Disabled)
             {
                 var beginIndex = code.IndexOf("[REQUEST_COMMAND_START]");
                 var endIndex = code.IndexOf("[REQUEST_COMMAND_END]") + "[REQUEST_COMMAND_END]".Length;
@@ -181,6 +188,7 @@ namespace Requestrr.WebApi.RequestrrBot
                 _commandList.Remove(CommandType.Movie);
                 _commandList.Remove(CommandType.Tv);
                 _commandList.Remove(CommandType.Music);
+                _commandList.Remove(CommandType.Audiobook);
             }
             else
             {
@@ -258,6 +266,21 @@ namespace Requestrr.WebApi.RequestrrBot
                 else // if (settings.MusicDownloadClient == DownloadClient.Lidarr) //Currently only Lidarr
                 {
                     code = GenerateMusicCategories(lidarrSettings.Categories.Select(x => new Category { Id = x.Id, Name = x.Name }).ToArray(), code, _commandList[CommandType.Music], request);
+                }
+
+                if (settings.AudiobookDownloadClient == DownloadClient.Disabled)
+                {
+                    int beginIndex = code.IndexOf("[AUDIOBOOK_COMMAND_START]");
+                    int endIndex = code.IndexOf("[AUDIOBOOK_COMMAND_END]") + "[AUDIOBOOK_COMMAND_END]".Length;
+
+                    code = code.Replace(code.Substring(beginIndex, endIndex - beginIndex), string.Empty);
+                    _commandList.Remove(CommandType.Audiobook);
+                }
+                else
+                {
+                    // AudioBookRequest has no profiles/folders, so there is exactly one
+                    // category and therefore exactly one command: request audiobook <title>
+                    code = GenerateAudiobookCommand(code, _commandList[CommandType.Audiobook], request);
                 }
 
                 code = code.Replace("[REQUEST_COMMAND_START]", string.Empty);
@@ -414,6 +437,16 @@ namespace Requestrr.WebApi.RequestrrBot
             string dbPrefix = dbOption ? "tvdb" : string.Empty;
 
             return GenerateCategories(start, end, dbStart, dbEnd, categoryId, slashName, slashDbName, dbPrefix, categories, code, commandList, slashCommand);
+        }
+
+
+        private static string GenerateAudiobookCommand(string code, List<string> commandList, string slashCommand)
+        {
+            // AudioBookRequest has no profiles or root folders to pick from, so a
+            // single pseudo-category (Id 0) is enough to name the command "audiobook".
+            var categories = new[] { new Category { Id = 0, Name = "audiobook" } };
+
+            return GenerateCategories("[AUDIOBOOK_COMMAND_START]", "[AUDIOBOOK_COMMAND_END]", string.Empty, string.Empty, "[AUDIOBOOK_CATEGORY_ID]", "[REQUEST_AUDIOBOOK_TITLE_NAME]", string.Empty, string.Empty, categories, code, commandList, slashCommand);
         }
 
 

@@ -165,5 +165,22 @@
   "Discord.Embed.Music.Quality": "Quality",
   "Discord.Embed.Music.ListenNow": "Listen now",
   "Discord.Notification.Music.Artist.Channel": "Music from **[MusicArtistName]** has started downloading!",
-  "Discord.Notification.Music.Artist.DM": "Music from **[MusicArtistName]** has started downloading!"
+  "Discord.Notification.Music.Artist.DM": "Music from **[MusicArtistName]** has started downloading!",
+  "Discord.Command.Audiobook.Request.Help": "Please select an audiobook from the list below",
+  "Discord.Command.Audiobook.Request.Help.Dropdown": "Select an audiobook here",
+  "Discord.Command.Audiobook.Request.Confirm": "If you want to request this audiobook please click on the request button directly under this message.",
+  "Discord.Command.Audiobook.Request.Success": "Your request for **[AudiobookTitle]** was sent successfully!",
+  "Discord.Command.Audiobook.Request.Denied": "Your request was denied by the provider due to insufficient permissions or quota limits.",
+  "Discord.Command.Audiobook.NotFound": "I could not find any audiobook with the name \"[AudiobookTitle]\", please try something different.",
+  "Discord.Command.Audiobook.AlreadyAvailable": "This audiobook is already in your library, enjoy!",
+  "Discord.Command.Audiobook.Request.AlreadyExistNotified": "This audiobook has already been requested and you will be notified when it becomes available.",
+  "Discord.Command.Audiobook.Notification.Request": "This audiobook has already been requested, you can click on the notify me button directly under this message to be notified when it becomes available.",
+  "Discord.Command.Audiobook.Notification.Success": "You will now receive a notification as soon as **[AudiobookTitle]** becomes available to listen to.",
+  "Discord.Notification.Audiobook.Channel": "The audiobook **[AudiobookTitle]** has finished downloading!",
+  "Discord.Notification.Audiobook.DM": "The audiobook **[AudiobookTitle]** that you requested has finished downloading!",
+  "Discord.Embed.Audiobook.Author": "Author",
+  "Discord.Embed.Audiobook.Narrator": "Narrator",
+  "Discord.Embed.Audiobook.Length": "Length",
+  "Discord.Embed.Audiobook.Released": "Released",
+  "Discord.Command.Audiobook.Request.AlreadyExist": "This audiobook has already been requested."
 }

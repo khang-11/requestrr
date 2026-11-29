@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using Requestrr.WebApi.RequestrrBot.DownloadClients;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Ombi;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
@@ -26,11 +27,14 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 TvShowDownloadClientConfigurationHash = ComputeTvClientConfigurationHashCode(settings),
                 MusicDownloadClient = settings.Music.Client,
                 MusicDownloadClientConfigurationHash = ComputeMusicClientConfigurationHashCode(settings),
+                AudiobookDownloadClient = settings.Audiobooks.Client,
+                AudiobookDownloadClientConfigurationHash = ComputeAudiobookClientConfigurationHashCode(settings),
                 StatusMessage = settings.ChatClients.Discord.StatusMessage,
                 MonitoredChannels = settings.ChatClients.Discord.MonitoredChannels.ToObject<string[]>(),
                 TvShowRoles = settings.ChatClients.Discord.TvShowRoles.ToObject<string[]>(),
                 MovieRoles = settings.ChatClients.Discord.MovieRoles.ToObject<string[]>(),
                 MusicRoles = settings.ChatClients.Discord.MusicRoles.ToObject<string[]>(),
+                AudiobookRoles = settings.ChatClients.Discord.AudiobookRoles.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminRoleIds = settings.ChatClients.Discord.RequestApprovalAdminRoleIds.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminChannelIds = settings.ChatClients.Discord.RequestApprovalAdminChannelIds.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminChannelAllRequests = settings.ChatClients.Discord.RequestApprovalAdminChannelAllRequests ?? null,
@@ -153,6 +157,24 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 hash.Add(clientSettings.ApiKey);
                 hash.Add(clientSettings.UseSSL);
                 hash.Add(clientSettings.Version);
+            }
+
+            return hash.ToHashCode();
+        }
+
+        public int ComputeAudiobookClientConfigurationHashCode(dynamic settings)
+        {
+            HashCode hash = new HashCode();
+
+            if (settings.Audiobooks.Client == DownloadClient.AudioBookRequest)
+            {
+                AudiobookRequestSettings clientSettings = new AudiobookRequestSettingsProvider().Provider();
+
+                hash.Add(clientSettings.Hostname);
+                hash.Add(clientSettings.Port);
+                hash.Add(clientSettings.ApiKey);
+                hash.Add(clientSettings.UseSSL);
+                hash.Add(clientSettings.MaxResults);
             }
 
             return hash.ToHashCode();

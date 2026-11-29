@@ -145,5 +145,31 @@ namespace Requestrr.WebApi.RequestrrBot
                 _hasChanged = true;
             }
         }
+        /// <summary>
+        /// Handles clearing all audiobook notifications
+        /// </summary>
+        public static void ClearAllAudiobookNotifications()
+        {
+            lock (_lock)
+            {
+                _cachedNotifications.Audiobooks = JToken.FromObject(Array.Empty<int>());
+                _hasChanged = true;
+            }
+        }
+
+
+        public static void WriteAudiobooks(Dictionary<string, string[]> audiobookNotifications)
+        {
+            lock (_lock)
+            {
+                _cachedNotifications.Audiobooks = JToken.FromObject(audiobookNotifications.Select(x => new
+                {
+                    UserId = x.Key,
+                    AudiobookIds = x.Value
+                }).ToArray());
+
+                _hasChanged = true;
+            }
+        }
     }
 }

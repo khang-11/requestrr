@@ -12,12 +12,15 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         public string[] TvShowRoles { get; set; }
         public string[] MovieRoles { get; set; }
         public string[] MusicRoles { get; set; }
+        public string[] AudiobookRoles { get; set; }
         public string MovieDownloadClient { get; set; }
         public int MovieDownloadClientConfigurationHash { get; set; }
         public string TvShowDownloadClient { get; set; }
         public int TvShowDownloadClientConfigurationHash { get; set; }
         public string MusicDownloadClient { get; set; }
         public int MusicDownloadClientConfigurationHash { get; set; }
+        public string AudiobookDownloadClient { get; set; }
+        public int AudiobookDownloadClientConfigurationHash { get; set; }
         public string[] RequestApprovalAdminRoleIds { get; set; }
         public string[] RequestApprovalAdminChannelIds { get; set; }
         public bool RequestApprovalAdminChannelAllRequests { get; set; }
@@ -40,12 +43,15 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                    (TvShowRoles ?? Array.Empty<string>()).SequenceEqual(settings.TvShowRoles ?? Array.Empty<string>()) &&
                    (MovieRoles ?? Array.Empty<string>()).SequenceEqual(settings.MovieRoles ?? Array.Empty<string>()) &&
                    (MusicRoles ?? Array.Empty<string>()).SequenceEqual(settings.MusicRoles ?? Array.Empty<string>()) &&
+                   (AudiobookRoles ?? Array.Empty<string>()).SequenceEqual(settings.AudiobookRoles ?? Array.Empty<string>()) &&
                    MovieDownloadClient == settings.MovieDownloadClient &&
                    MovieDownloadClientConfigurationHash == settings.MovieDownloadClientConfigurationHash &&
                    TvShowDownloadClient == settings.TvShowDownloadClient &&
                    TvShowDownloadClientConfigurationHash == settings.TvShowDownloadClientConfigurationHash &&
                    MusicDownloadClient == settings.MusicDownloadClient &&
                    MusicDownloadClientConfigurationHash == settings.MusicDownloadClientConfigurationHash &&
+                   AudiobookDownloadClient == settings.AudiobookDownloadClient &&
+                   AudiobookDownloadClientConfigurationHash == settings.AudiobookDownloadClientConfigurationHash &&
                    (RequestApprovalAdminRoleIds ?? Array.Empty<string>()).SequenceEqual(settings.RequestApprovalAdminRoleIds ?? Array.Empty<string>()) &&
                    (RequestApprovalAdminChannelIds ?? Array.Empty<string>()).SequenceEqual(settings.RequestApprovalAdminChannelIds ?? Array.Empty<string>()) &&
                    RequestApprovalAdminChannelAllRequests == settings.RequestApprovalAdminChannelAllRequests &&
@@ -69,12 +75,15 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             hash.Add(MovieRoles);
             hash.Add(TvShowRoles);
             hash.Add(MusicRoles);
+            hash.Add(AudiobookRoles);
             hash.Add(MovieDownloadClient);
             hash.Add(MovieDownloadClientConfigurationHash);
             hash.Add(TvShowDownloadClient);
             hash.Add(TvShowDownloadClientConfigurationHash);
             hash.Add(MusicDownloadClient);
             hash.Add(MusicDownloadClientConfigurationHash);
+            hash.Add(AudiobookDownloadClient);
+            hash.Add(AudiobookDownloadClientConfigurationHash);
             hash.Add(RequestApprovalAdminRoleIds);
             hash.Add(RequestApprovalAdminChannelIds);
             hash.Add(RequestApprovalAdminChannelAllRequests);

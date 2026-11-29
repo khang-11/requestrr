@@ -29,6 +29,8 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Threading;
 using Microsoft.AspNetCore.Http.Features;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.Music;
 
@@ -106,6 +108,8 @@ namespace Requestrr.WebApi
             services.AddSingleton<RadarrSettingsProvider>();
             services.AddSingleton<SonarrSettingsProvider>();
             services.AddSingleton<LidarrSettingsProvider>();
+            services.AddSingleton<AudiobookRequestSettingsProvider>();
+            services.AddSingleton<AudiobooksSettingsProvider>();
             services.AddSingleton<RequestrrBot.ChatBot>();
         }
 

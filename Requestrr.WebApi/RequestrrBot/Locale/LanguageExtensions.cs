@@ -1,5 +1,6 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Net.NetworkInformation;
+using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.Movies;
 using Requestrr.WebApi.RequestrrBot.Music;
 using Requestrr.WebApi.RequestrrBot.TvShows;
@@ -55,6 +56,21 @@ namespace Requestrr.WebApi.RequestrrBot.Locale
             };
 
             string replaced = ReplaceTokens(text, musicReplacementTokens);
+            if (additionalTokenReplacements != null)
+                replaced = ReplaceTokens(replaced, additionalTokenReplacements);
+
+            return replaced;
+        }
+
+        public static string ReplaceTokens(this string text, Audiobook audiobook, Dictionary<string, string> additionalTokenReplacements = null)
+        {
+            var audiobookReplacementTokens = new Dictionary<string, string>
+            {
+                { LanguageTokens.AudiobookTitle, string.IsNullOrWhiteSpace(audiobook.Author) ? audiobook.Title : $"{audiobook.Title} ({audiobook.Author})" }
+            };
+
+            var replaced = ReplaceTokens(text, audiobookReplacementTokens);
+
             if (additionalTokenReplacements != null)
                 replaced = ReplaceTokens(replaced, additionalTokenReplacements);
 

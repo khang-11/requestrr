@@ -10,6 +10,7 @@ using Requestrr.WebApi.RequestrrBot.ChatClients.Discord;
 using Requestrr.WebApi.RequestrrBot.Movies;
 using Requestrr.WebApi.RequestrrBot.TvShows;
 using Requestrr.WebApi.RequestrrBot.Music;
+using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.Locale;
 using System.Collections.Generic;
 
@@ -145,6 +146,27 @@ namespace Requestrr.WebApi.RequestrrBot
                 }
             }
             [MUSIC_COMMAND_END]
+
+            [AUDIOBOOK_COMMAND_START]
+            [SlashCommand("[REQUEST_AUDIOBOOK_TITLE_NAME]", "[REQUEST_AUDIOBOOK_TITLE_DESCRIPTION]")]
+            [RequireRoles(new ulong[] { [REQUIRED_AUDIOBOOK_ROLE_IDS] })]
+            [RequireChannels(new ulong[] { [REQUIRED_CHANNEL_IDS] })]
+            public async Task AudiobookByName[AUDIOBOOK_CATEGORY_ID](InteractionContext ctx, [Option("[REQUEST_AUDIOBOOK_TITLE_OPTION_NAME]", "[REQUEST_AUDIOBOOK_TITLE_OPTION_DESCRIPTION]")] string title)
+            {
+                try
+                {
+                    var settings = _serviceProvider.Get<DiscordSettingsProvider>().Provide();
+                    await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral(settings.AutomaticallyPurgeCommandMessages).WithContent(Language.Current.DiscordCommandSending));
+
+                    var workFlow = _serviceProvider.Get<AudiobookWorkflowFactory>().CreateRequestingWorkflow(ctx.Interaction, [AUDIOBOOK_CATEGORY_ID]);
+                    await workFlow.SearchAudiobooksAsync(title.Trim());
+                }
+                catch (System.Exception ex)
+                {
+                    _logger.LogError(ex, $"Error while searching audiobooks for {title} : " + ex.Message);
+                }
+            }
+            [AUDIOBOOK_COMMAND_END]
         }
         [REQUEST_COMMAND_END]
 

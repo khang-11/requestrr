@@ -12,6 +12,7 @@
       "TvShowRoles": [],
       "MovieRoles": [],
       "MusicRoles": [],
+      "AudiobookRoles": [],
       "MonitoredChannels": [],
       "RequestApprovalAdminRoleIds": [],
       "RequestApprovalAdminChannelIds": [],
@@ -28,6 +29,14 @@
     "Language": "english"
   },
   "DownloadClients": {
+    "AudioBookRequest": {
+      "Hostname": "",
+      "Port": 8000,
+      "ApiKey": "",
+      "BaseUrl": "",
+      "UseSSL": false,
+      "MaxResults": 5
+    },
     "Lidarr": {
       "Hostname": "",
       "Port": 8686,
@@ -128,6 +137,9 @@
   "Music": {
     "Client": "Disabled"
   },
+  "Audiobooks": {
+    "Client": "Disabled"
+  },
   "TvShows": {
     "Client": "Disabled",
     "Restrictions": "None"
@@ -135,5 +147,5 @@
   "Port": 4545,
   "BaseUrl": "",
   "DisableAuthentication": false,
-  "Version": "2.1.4"
+  "Version": "2.1.5"
 }

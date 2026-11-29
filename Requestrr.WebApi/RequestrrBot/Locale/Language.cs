@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 
 namespace Requestrr.WebApi.RequestrrBot.Locale
 {
@@ -9,6 +9,7 @@ namespace Requestrr.WebApi.RequestrrBot.Locale
         public static string SeasonNumber = "[SeasonNumber]";
         public static string MovieTitle = "[MovieTitle]";
         public static string MusicArtistName = "[MusicArtistName]";
+        public static string AudiobookTitle = "[AudiobookTitle]";
         public static string AuthorUsername = "[AuthorUsername]";
         public static string BotUsername = "[BotUsername]";
         public static string MovieTMDB = "[MovieTMDB]";
@@ -525,6 +526,57 @@ namespace Requestrr.WebApi.RequestrrBot.Locale
 
         [JsonProperty("Discord.Command.Music.Artist.Notification.Success")]
         public string DiscordCommandMusicArtistNotificationSuccess { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.Help")]
+        public string DiscordCommandAudiobookRequestHelp { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.Help.Dropdown")]
+        public string DiscordCommandAudiobookRequestHelpDropdown { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.Confirm")]
+        public string DiscordCommandAudiobookRequestConfirm { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.Success")]
+        public string DiscordCommandAudiobookRequestSuccess { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.Denied")]
+        public string DiscordCommandAudiobookRequestDenied { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.NotFound")]
+        public string DiscordCommandAudiobookNotFound { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.AlreadyAvailable")]
+        public string DiscordCommandAudiobookAlreadyAvailable { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.AlreadyExistNotified")]
+        public string DiscordCommandAudiobookAlreadyRequestedNotified { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Request.AlreadyExist")]
+        public string DiscordCommandAudiobookAlreadyRequested { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Notification.Request")]
+        public string DiscordCommandAudiobookNotificationRequest { get; set; }
+
+        [JsonProperty("Discord.Command.Audiobook.Notification.Success")]
+        public string DiscordCommandAudiobookNotificationSuccess { get; set; }
+
+        [JsonProperty("Discord.Notification.Audiobook.Channel")]
+        public string DiscordNotificationAudiobookChannel { get; set; }
+
+        [JsonProperty("Discord.Notification.Audiobook.DM")]
+        public string DiscordNotificationAudiobookDM { get; set; }
+
+        [JsonProperty("Discord.Embed.Audiobook.Author")]
+        public string DiscordEmbedAudiobookAuthor { get; set; }
+
+        [JsonProperty("Discord.Embed.Audiobook.Narrator")]
+        public string DiscordEmbedAudiobookNarrator { get; set; }
+
+        [JsonProperty("Discord.Embed.Audiobook.Length")]
+        public string DiscordEmbedAudiobookLength { get; set; }
+
+        [JsonProperty("Discord.Embed.Audiobook.Released")]
+        public string DiscordEmbedAudiobookReleased { get; set; }
 
         [JsonProperty("Discord.Command.Request.Approved")]
         public string DiscordCommandRequestApproved { get; set; }

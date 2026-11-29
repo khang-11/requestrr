@@ -1,0 +1,231 @@
+using Microsoft.Extensions.Logging;
+using Requestrr.WebApi.RequestrrBot.Audiobooks;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
+{
+    /// <summary>
+    /// AudioBookRequest (https://github.com/markbeep/AudioBookRequest) client.
+    ///
+    /// AudioBookRequest is the audiobook analogue of Overseerr: it owns the
+    /// catalogue search (Audible), the request list, and the download wiring
+    /// (Prowlarr -> Jackett/AudioBookBay/MyAnonaMouse -> Transmission), and it
+    /// flags books that are already in Audiobookshelf. So Requestrr only needs
+    /// three of its endpoints:
+    ///
+    ///   GET  /api/search?q=..&amp;num_results=5   -> [{ book, requests, username }]
+    ///   POST /api/requests/{asin}            -> create the request
+    ///   GET  /api/requests                   -> wishlist, with book.fulfilled
+    ///
+    /// This is ~150 lines instead of Lidarr's 790-line DTO surface.
+    /// </summary>
+    public class AudiobookRequestClient : IAudiobookSearcher, IAudiobookRequester
+    {
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly ILogger<AudiobookRequestClient> _logger;
+        private readonly AudiobookRequestSettingsProvider _settingsProvider;
+
+        // GET /api/search is the only catalogue lookup ABR exposes, so remember the
+        // last results to serve the follow-up "get by asin" calls the workflows make.
+        private readonly ConcurrentDictionary<string, Audiobook> _lastSeen = new ConcurrentDictionary<string, Audiobook>();
+
+        public AudiobookRequestClient(
+            IHttpClientFactory httpClientFactory,
+            ILogger<AudiobookRequestClient> logger,
+            AudiobookRequestSettingsProvider settingsProvider)
+        {
+            _httpClientFactory = httpClientFactory;
+            _logger = logger;
+            _settingsProvider = settingsProvider;
+        }
+
+        public async Task<IReadOnlyList<Audiobook>> SearchAudiobooksAsync(AudiobookRequest request, string query)
+        {
+            var settings = _settingsProvider.Provider();
+            var url = $"{GetBaseUrl(settings)}/api/search?q={Uri.EscapeDataString(query)}&num_results={settings.MaxResults}";
+
+            using var response = await GetAsync(settings, url);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError($"AudioBookRequest search failed with status {response.StatusCode} for query \"{query}\"");
+                return Array.Empty<Audiobook>();
+            }
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var audiobooks = new List<Audiobook>();
+
+            foreach (var entry in document.RootElement.EnumerateArray())
+            {
+                var audiobook = MapAudiobook(entry);
+                if (audiobook == null || string.IsNullOrWhiteSpace(audiobook.Asin))
+                    continue;
+
+                _lastSeen[audiobook.Asin] = audiobook;
+                audiobooks.Add(audiobook);
+            }
+
+            return audiobooks;
+        }
+
+        public async Task<Audiobook> GetAudiobookAsync(AudiobookRequest request, string asin)
+        {
+            if (_lastSeen.TryGetValue(asin, out var cached))
+                return cached;
+
+            // Fall back to the wishlist: a requested-but-not-downloaded book is there,
+            // and this is where the notification engine's asins come from anyway.
+            var available = await SearchAvailableAudiobooksAsync(new HashSet<string> { asin }, CancellationToken.None);
+            if (available.TryGetValue(asin, out var found))
+                return found;
+
+            var all = await GetRequestsAsync(_settingsProvider.Provider());
+            return all.FirstOrDefault(x => x.Asin == asin) ?? new Audiobook { Asin = asin, Title = asin };
+        }
+
+        public async Task<Dictionary<string, Audiobook>> SearchAvailableAudiobooksAsync(HashSet<string> asins, CancellationToken token)
+        {
+            var settings = _settingsProvider.Provider();
+            var available = new Dictionary<string, Audiobook>();
+
+            foreach (var audiobook in await GetRequestsAsync(settings))
+            {
+                if (token.IsCancellationRequested)
+                    break;
+
+                if (audiobook.Available && asins.Contains(audiobook.Asin))
+                    available[audiobook.Asin] = audiobook;
+            }
+
+            return available;
+        }
+
+        public async Task<AudiobookRequestResult> RequestAudiobookAsync(AudiobookRequest request, Audiobook audiobook)
+        {
+            var settings = _settingsProvider.Provider();
+            var url = $"{GetBaseUrl(settings)}/api/requests/{Uri.EscapeDataString(audiobook.Asin)}";
+
+            using var response = await PostAsync(settings, url);
+
+            if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                _logger.LogWarning($"AudioBookRequest refused the request for {audiobook.Asin} ({response.StatusCode}) - check the API key's user role");
+                return new AudiobookRequestResult { WasDenied = true };
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError($"AudioBookRequest request for {audiobook.Asin} failed with status {response.StatusCode}");
+                return new AudiobookRequestResult { WasDenied = true };
+            }
+
+            audiobook.Requested = true;
+            return new AudiobookRequestResult { WasDenied = false };
+        }
+
+        private async Task<List<Audiobook>> GetRequestsAsync(AudiobookRequestSettings settings)
+        {
+            using var response = await GetAsync(settings, $"{GetBaseUrl(settings)}/api/requests");
+            if (!response.IsSuccessStatusCode)
+                return new List<Audiobook>();
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return document.RootElement.EnumerateArray()
+                .Select(MapAudiobook)
+                .Where(x => x != null)
+                .ToList();
+        }
+
+        private static Audiobook MapAudiobook(JsonElement entry)
+        {
+            if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("book", out var book))
+                return null;
+
+            var audiobook = new Audiobook
+            {
+                Asin = GetString(book, "asin"),
+                Title = GetString(book, "title"),
+                Overview = null,
+                CoverUrl = GetString(book, "cover_image"),
+                ReleaseDate = GetString(book, "release_date"),
+                Author = string.Join(", ", GetStrings(book, "authors")),
+                Narrator = string.Join(", ", GetStrings(book, "narrators")),
+                Available = GetBool(book, "fulfilled") || GetBool(book, "downloaded"),
+                RuntimeMinutes = GetInt(book, "runtime_length_min"),
+            };
+
+            var subtitle = GetString(book, "subtitle");
+            if (!string.IsNullOrWhiteSpace(subtitle))
+                audiobook.Title = $"{audiobook.Title}: {subtitle}";
+
+            if (entry.TryGetProperty("requests", out var requests) && requests.ValueKind == JsonValueKind.Array)
+            {
+                audiobook.Requested = requests.GetArrayLength() > 0;
+                if (audiobook.Requested && requests[0].TryGetProperty("user_username", out var username))
+                    audiobook.Overview = null;
+            }
+
+            return audiobook;
+        }
+
+        private HttpClient CreateClient(AudiobookRequestSettings settings)
+        {
+            var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+            return client;
+        }
+
+        private Task<HttpResponseMessage> GetAsync(AudiobookRequestSettings settings, string url)
+        {
+            return CreateClient(settings).GetAsync(url);
+        }
+
+        private Task<HttpResponseMessage> PostAsync(AudiobookRequestSettings settings, string url)
+        {
+            return CreateClient(settings).PostAsync(url, new StringContent(string.Empty));
+        }
+
+        private static string GetBaseUrl(AudiobookRequestSettings settings)
+        {
+            var baseUrl = settings.BaseUrl?.TrimEnd('/') ?? string.Empty;
+            return $"{(settings.UseSSL ? "https" : "http")}://{settings.Hostname}:{settings.Port}{baseUrl}";
+        }
+
+        private static string GetString(JsonElement element, string name)
+        {
+            if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+                return value.GetString();
+            return null;
+        }
+
+        private static IEnumerable<string> GetStrings(JsonElement element, string name)
+        {
+            if (element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array)
+                return value.EnumerateArray()
+                    .Where(x => x.ValueKind == JsonValueKind.String)
+                    .Select(x => x.GetString());
+            return Array.Empty<string>();
+        }
+
+        private static bool GetBool(JsonElement element, string name)
+        {
+            return element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+        }
+
+        private static int GetInt(JsonElement element, string name)
+        {
+            return element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+                ? value.GetInt32()
+                : 0;
+        }
+    }
+}
