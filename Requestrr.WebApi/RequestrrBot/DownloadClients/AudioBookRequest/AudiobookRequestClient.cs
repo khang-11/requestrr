@@ -81,8 +81,18 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
             // Ask AudioBookRequest first: _lastSeen holds whatever the catalogue
             // search saw, so its download_state/download_progress are stale the
             // moment a download starts (that is why progress never showed).
-            var requested = (await GetRequestsAsync(_settingsProvider.Provider()))
-                .FirstOrDefault(x => x.Asin == asin);
+            Audiobook requested = null;
+            try
+            {
+                requested = (await GetRequestsAsync(_settingsProvider.Provider()))
+                    .FirstOrDefault(x => x.Asin == asin);
+            }
+            catch (Exception e)
+            {
+                // /api/requests can be busy (ABR's library sync holds the SQLite
+                // write lock); never fail a user interaction over it.
+                _logger.LogWarning($"Could not read live state for {asin}: {e.Message}");
+            }
             if (requested != null)
             {
                 _lastSeen[asin] = requested;
@@ -326,7 +336,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
         private HttpClient CreateClient(AudiobookRequestSettings settings)
         {
             var client = _httpClientFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(30);
+            client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
             return client;
         }
