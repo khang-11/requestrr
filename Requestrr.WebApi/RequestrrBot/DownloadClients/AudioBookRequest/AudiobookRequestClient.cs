@@ -73,7 +73,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
                 audiobooks.Add(audiobook);
             }
 
-            return audiobooks;
+            return RankByRelevance(audiobooks, query);
         }
 
         public async Task<Audiobook> GetAudiobookAsync(AudiobookRequest request, string asin)
@@ -198,6 +198,43 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
 
             _logger.LogError($"AudioBookRequest refused source {source.Title} for {audiobook.Asin}: {response.StatusCode}");
             return false;
+        }
+
+        /// <summary>
+        /// Audible orders by its own relevance, which happily puts prequels and
+        /// spin-offs above the thing you asked for ("the hunger games" ->
+        /// "Sunrise on the Reaping"). Push books whose title/author actually
+        /// contain the query terms to the top, keeping Audible's order as the
+        /// tie-breaker.
+        /// </summary>
+        private static IReadOnlyList<Audiobook> RankByRelevance(IReadOnlyList<Audiobook> books, string query)
+        {
+            var terms = System.Text.RegularExpressions.Regex
+                .Split(query.ToLowerInvariant(), "[^a-z0-9]+")
+                .Where(t => t.Length > 1)
+                .Distinct()
+                .ToArray();
+
+            if (terms.Length == 0 || books.Count < 2)
+                return books;
+
+            double Score(Audiobook book)
+            {
+                var title = (book.Title ?? string.Empty).ToLowerInvariant();
+                var author = (book.Author ?? string.Empty).ToLowerInvariant();
+                var titleHits = terms.Count(t => title.Contains(t));
+                var authorHits = terms.Count(t => author.Contains(t));
+                var phrase = title.Contains(string.Join(" ", terms)) ? 2 : 0;
+
+                return titleHits * 2 + authorHits + phrase;
+            }
+
+            return books
+                .Select((book, index) => new { book, score = Score(book), index })
+                .OrderByDescending(x => x.score)
+                .ThenBy(x => x.index)
+                .Select(x => x.book)
+                .ToList();
         }
 
         private static AudiobookSource MapSource(JsonElement entry)
