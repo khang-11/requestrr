@@ -76,6 +76,16 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                     .WithContent(Language.Current.DiscordCommandAudiobookRequestSuccess.ReplaceTokens(audiobook))
                     .AddEmbed(GenerateAudiobookDetails(audiobook))
                     .AddComponents(successButton));
+
+            try
+            {
+                var message = await _interactionContext.GetOriginalResponseAsync();
+                Watcher?.Track(message.ChannelId, message.Id, audiobook.Asin);
+            }
+            catch
+            {
+                // Editing later is a nicety; never fail the request over it.
+            }
         }
 
         public async Task DisplayAudiobookRequestDeniedAsync(Audiobook audiobook)
@@ -133,6 +143,9 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                     .AddEmbed(GenerateAudiobookDetails(audiobook))
                     .AddComponents(select));
         }
+
+        /// <summary>Set by the workflow so the progress watcher can edit this message.</summary>
+        public static AudiobookProgressWatcher Watcher { get; set; }
 
         public async Task DisplaySourceRequestSuccessAsync(Audiobook audiobook, AudiobookSource source)
         {

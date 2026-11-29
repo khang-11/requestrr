@@ -17,12 +17,15 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
         private readonly DiscordSettingsProvider _settingsProvider;
         private readonly AudiobooksNotificationsRepository _notificationsRepository;
         private readonly AudiobookRequestClient _audiobookRequestClient;
+        private readonly AudiobookProgressWatcher _progressWatcher;
 
         public AudiobookWorkflowFactory(
             DiscordSettingsProvider settingsProvider,
             AudiobooksNotificationsRepository audiobooksNotificationsRepository,
-            AudiobookRequestClient audiobookRequestClient)
+            AudiobookRequestClient audiobookRequestClient,
+            AudiobookProgressWatcher progressWatcher = null)
         {
+            _progressWatcher = progressWatcher;
             _settingsProvider = settingsProvider;
             _notificationsRepository = audiobooksNotificationsRepository;
             _audiobookRequestClient = audiobookRequestClient;
@@ -31,6 +34,10 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
         public AudiobookRequestingWorkflow CreateRequestingWorkflow(DiscordInteraction interaction, int categoryId)
         {
             DiscordSettings settings = _settingsProvider.Provide();
+
+            // Let the success message keep updating itself while the download runs.
+            if (settings.AudiobookDownloadClient == DownloadClient.AudioBookRequest && DiscordAudiobookUserInterface.Watcher == null)
+                DiscordAudiobookUserInterface.Watcher = _progressWatcher;
 
             return new AudiobookRequestingWorkflow(
                 new AudiobookUserRequester(

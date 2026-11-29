@@ -46,6 +46,8 @@ namespace Requestrr.WebApi.RequestrrBot
         private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<ChatBot> _logger;
         private readonly DiscordSettingsProvider _discordSettingsProvider;
+        private readonly AudiobookProgressWatcher _audiobookProgressWatcher = new AudiobookProgressWatcher();
+        private bool _audiobookProgressStarted;
         private readonly ConcurrentBag<Func<Task>> _refreshQueue = new ConcurrentBag<Func<Task>>();
         private DiscordSettings _currentSettings = new DiscordSettings();
         private MovieWorkflowFactory _movieWorkflowFactory;
@@ -90,7 +92,7 @@ namespace Requestrr.WebApi.RequestrrBot
             _tvShowWorkflowFactory = new TvShowWorkflowFactory(serviceProvider.Get<TvShowsSettingsProvider>(), _discordSettingsProvider, _tvShowNotificationRepository, _requestApprovalRepository, _overseerrClient, _ombiDownloadClient, _sonarrDownloadClient);
             _musicWorkflowFactory = new MusicWorkflowFactory(_discordSettingsProvider, _musicNotificationRepository, _lidarrDownloadClient);
             _audiobookRequestClient = new AudiobookRequestClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<AudiobookRequestClient>>(), serviceProvider.Get<AudiobookRequestSettingsProvider>());
-            _audiobookWorkflowFactory = new AudiobookWorkflowFactory(_discordSettingsProvider, _audiobookNotificationRepository, _audiobookRequestClient);
+            _audiobookWorkflowFactory = new AudiobookWorkflowFactory(_discordSettingsProvider, _audiobookNotificationRepository, _audiobookRequestClient, _audiobookProgressWatcher);
         }
 
         public async void Start()
