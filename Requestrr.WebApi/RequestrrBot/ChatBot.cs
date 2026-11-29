@@ -473,8 +473,12 @@ namespace Requestrr.WebApi.RequestrrBot
         {
             try
             {
+                // DeferredMessageUpdate acknowledges without touching the message, and
+                // Discord disables the clicked component until we edit - otherwise the
+                // old dropdown stays live and people click it again while the (slow)
+                // source query runs.
                 if (!e.Id.ToLower().Contains("modal"))
-                    await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage);
+                    await e.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
 
                 var authorId = ulong.Parse(e.Id.Split("/").Skip(1).First());
 
@@ -535,6 +539,9 @@ namespace Requestrr.WebApi.RequestrrBot
 
                 if (e.Values != null && e.Values.Any() && int.TryParse(e.Values.Single(), out var index))
                 {
+                    await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                        .WithContent("📥 Queuing that release…"));
+
                     await CreateAudiobookRequestWorkFlow(e, categoryId).RequestSourceAsync(asin, index);
                 }
             }
@@ -1321,12 +1328,18 @@ namespace Requestrr.WebApi.RequestrrBot
             {
                 if (e.Values != null && e.Values.Any())
                 {
+                    await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                        .WithContent("🔎 Checking releases — the first lookup for a book can take ~30s."));
+
                     await CreateAudiobookRequestWorkFlow(e, int.Parse(e.Values.Single().Split("/").First()))
                         .HandleAudiobookSelectionAsync(e.Values.Single().Split("/").Last());
                 }
             }
             else if (e.Id.ToLower().StartsWith("aurc"))
             {
+                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                    .WithContent("📥 Sending the request…"));
+
                 var categoryId = int.Parse(e.Id.Split("/").Skip(2).First());
 
                 await CreateAudiobookRequestWorkFlow(e, categoryId)
