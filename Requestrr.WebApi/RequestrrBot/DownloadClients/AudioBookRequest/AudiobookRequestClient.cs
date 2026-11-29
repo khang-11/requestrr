@@ -160,9 +160,9 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
             // The first call for an uncached book answers state=querying while ABR
             // runs the Prowlarr query. A cold AudioBookBay search goes through
             // Jackett, which paces requests at 6.1s and fetches two pages before
-            // scraping the trackers - measured at ~24s - so give it ~40s before
+            // scraping the trackers - measured at ~24s and up to ~90s with seeder scraping - so give it ~120s before
             // falling back to the plain request card.
-            for (var attempt = 0; attempt < 16; attempt++)
+            for (var attempt = 0; attempt < 48; attempt++)
             {
                 using var response = await GetAsync(settings, url);
                 if (!response.IsSuccessStatusCode)
