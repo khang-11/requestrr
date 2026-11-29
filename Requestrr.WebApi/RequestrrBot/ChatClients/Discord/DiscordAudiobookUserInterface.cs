@@ -23,6 +23,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         private const string SelectPrefix = "AuRS";
         private const string RequestPrefix = "AuRC";
         private const string NotifyPrefix = "AuNR";
+        private const string SourcePrefix = "AuSS";
 
         private readonly DiscordInteraction _interactionContext;
 
@@ -104,6 +105,55 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                         $"{Language.Current.DiscordCommandAudiobookAlreadyRequested.ReplaceTokens(audiobook)} ({DescribeProgress(audiobook)})")
                     .AddEmbed(GenerateAudiobookDetails(audiobook))
                     .AddComponents(requestedButton));
+        }
+
+        /// <summary>
+        /// Releases for a book, ordered by seeders, so a dead torrent is visible
+        /// before it is grabbed. Option values are indexes into that list; the
+        /// workflow re-reads the list (AudioBookRequest caches it).
+        /// </summary>
+        public async Task ShowSourceSelection(AudiobookRequest request, Audiobook audiobook, IReadOnlyList<AudiobookSource> sources)
+        {
+            var options = sources
+                .Take(15)
+                .Select((x, index) => new DiscordSelectComponentOption(
+                    $"{index + 1}. {GetSourceLabel(x)}",
+                    index.ToString(),
+                    GetSourceDescription(x)))
+                .ToList();
+
+            var select = new DiscordSelectComponent(
+                $"{SourcePrefix}/{_interactionContext.User.Id}/{request.CategoryId}/{audiobook.Asin}",
+                LimitStringSize($"Pick a release for {audiobook.Title}"),
+                options);
+
+            await _interactionContext.EditOriginalResponseAsync(
+                new DiscordWebhookBuilder()
+                    .WithContent($"**{audiobook.Title}** — choose a release (seeders/leechers · size · year):")
+                    .AddEmbed(GenerateAudiobookDetails(audiobook))
+                    .AddComponents(select));
+        }
+
+        public async Task DisplaySourceRequestSuccessAsync(Audiobook audiobook, AudiobookSource source)
+        {
+            var successButton = new DiscordButtonComponent(ButtonStyle.Success, "0/1/0", Language.Current.DiscordCommandRequestButtonSuccess);
+
+            await _interactionContext.EditOriginalResponseAsync(
+                new DiscordWebhookBuilder()
+                    .WithContent($"Downloading **{LimitStringSize(source.Title, 120)}** ({source.Seeders} seeders). I'll ping you when it's in the library.")
+                    .AddComponents(successButton));
+        }
+
+        public async Task DisplaySourceRequestFailedAsync(Audiobook audiobook)
+        {
+            await _interactionContext.EditOriginalResponseAsync(
+                new DiscordWebhookBuilder().WithContent($"Could not start that download for **{audiobook.Title}** — try another release."));
+        }
+
+        public async Task WarnNoSourcesAsync(Audiobook audiobook)
+        {
+            await _interactionContext.EditOriginalResponseAsync(
+                new DiscordWebhookBuilder().WithContent($"No releases available for **{audiobook.Title}** right now."));
         }
 
         public async Task AskForNotificationAudiobookRequestAsync(Audiobook audiobook)
@@ -201,6 +251,17 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 parts.Add(DescribeProgress(audiobook));
 
             return LimitStringSize(string.Join(" · ", parts));
+        }
+
+        private static string GetSourceLabel(AudiobookSource source)
+        {
+            var year = source.Published != null && source.Published.Length >= 4 ? source.Published.Substring(0, 4) : "?";
+            return $"{source.Seeders}S/{source.Leechers}L · {source.SizeMiB:0} MiB · {year} · {source.Indexer}";
+        }
+
+        private static string GetSourceDescription(AudiobookSource source)
+        {
+            return LimitStringSize($"{source.Title}", 95);
         }
 
         private static string DescribeProgress(Audiobook audiobook)

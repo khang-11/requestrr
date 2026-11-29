@@ -15,6 +15,11 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
         Task WarnAudiobookAlreadyAvailableAsync(Audiobook audiobook);
         Task WarnAudiobookAlreadyRequestedAsync(Audiobook audiobook);
 
+        Task ShowSourceSelection(AudiobookRequest request, Audiobook audiobook, IReadOnlyList<AudiobookSource> sources);
+        Task WarnNoSourcesAsync(Audiobook audiobook);
+        Task DisplaySourceRequestSuccessAsync(Audiobook audiobook, AudiobookSource source);
+        Task DisplaySourceRequestFailedAsync(Audiobook audiobook);
+
         Task AskForNotificationAudiobookRequestAsync(Audiobook audiobook);
         Task WarnAudiobookUnavailableAndAlreadyHasNotificationAsync(Audiobook audiobook);
         Task DisplayNotificationAudiobookSuccessAsync(Audiobook audiobook);

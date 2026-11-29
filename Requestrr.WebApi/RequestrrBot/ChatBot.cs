@@ -525,7 +525,18 @@ namespace Requestrr.WebApi.RequestrrBot
                         await CreateAudiobookNotificationWorkflow(e)
                             .AddNotificationAudiobookAsync(splitValues[0], splitValues[1]);
                     }
-                    else if (e.Id.ToLower().StartsWith("aur"))
+                    else if (e.Id.ToLower().StartsWith("auss"))
+            {
+                var parts = e.Id.Split("/").Skip(1).ToArray();
+                var categoryId = int.Parse(parts[1]);
+                var asin = parts[2];
+
+                if (e.Values != null && e.Values.Any() && int.TryParse(e.Values.Single(), out var index))
+                {
+                    await CreateAudiobookRequestWorkFlow(e, categoryId).RequestSourceAsync(asin, index);
+                }
+            }
+            else if (e.Id.ToLower().StartsWith("aur"))
                     {
                         await HandleAudiobookRequestAsync(e);
                     }

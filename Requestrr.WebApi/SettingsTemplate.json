@@ -35,7 +35,7 @@
       "ApiKey": "",
       "BaseUrl": "",
       "UseSSL": false,
-      "MaxResults": 5
+      "MaxResults": 10
     },
     "Lidarr": {
       "Hostname": "",

@@ -15,7 +15,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
                 BaseUrl = client.BaseUrl ?? string.Empty,
                 ApiKey = client.ApiKey,
                 UseSSL = client.UseSSL != null && (bool)client.UseSSL,
-                MaxResults = client.MaxResults != null ? (int)client.MaxResults : 5,
+                MaxResults = client.MaxResults != null ? (int)client.MaxResults : 10,
             };
         }
     }

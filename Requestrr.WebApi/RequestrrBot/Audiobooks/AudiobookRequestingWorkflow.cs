@@ -63,7 +63,14 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
         {
             if (!audiobook.Available && !audiobook.Requested)
             {
-                await _userInterface.DisplayAudiobookDetailsAsync(new AudiobookRequest(_user, _categoryId), audiobook);
+                // Show the releases AudioBookRequest knows about, with their real
+                // seeder/leecher counts, so a dead torrent can be spotted up front.
+                var sources = await _requester.GetSourcesAsync(audiobook);
+
+                if (sources.Any())
+                    await _userInterface.ShowSourceSelection(new AudiobookRequest(_user, _categoryId), audiobook, sources);
+                else
+                    await _userInterface.DisplayAudiobookDetailsAsync(new AudiobookRequest(_user, _categoryId), audiobook);
             }
             else if (audiobook.Available)
             {
@@ -73,6 +80,31 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
             {
                 await _userInterface.WarnAudiobookAlreadyRequestedAsync(audiobook);
                 await _notificationWorkflow.NotifyForExistingRequestAsync(_user.UserId, audiobook);
+            }
+        }
+
+        /// <summary>Grab the release the user picked from the source list.</summary>
+        public async Task RequestSourceAsync(string asin, int index)
+        {
+            Audiobook audiobook = await _searcher.GetAudiobookAsync(new AudiobookRequest(_user, _categoryId), asin);
+            var sources = await _requester.GetSourcesAsync(audiobook);
+
+            if (index < 0 || index >= sources.Count)
+            {
+                await _userInterface.WarnNoSourcesAsync(audiobook);
+                return;
+            }
+
+            var source = sources[index];
+
+            if (await _requester.RequestSourceAsync(audiobook, source))
+            {
+                await _userInterface.DisplaySourceRequestSuccessAsync(audiobook, source);
+                await _notificationWorkflow.NotifyForNewRequestAsync(_user.UserId, audiobook);
+            }
+            else
+            {
+                await _userInterface.DisplaySourceRequestFailedAsync(audiobook);
             }
         }
 

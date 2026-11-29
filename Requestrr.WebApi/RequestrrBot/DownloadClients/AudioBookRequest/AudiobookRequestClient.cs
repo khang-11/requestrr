@@ -131,6 +131,98 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
             return new AudiobookRequestResult { WasDenied = false };
         }
 
+        public async Task<IReadOnlyList<AudiobookSource>> GetSourcesAsync(Audiobook audiobook)
+        {
+            var settings = _settingsProvider.Provider();
+            var url = $"{GetBaseUrl(settings)}/api/requests/{Uri.EscapeDataString(audiobook.Asin)}/sources";
+
+            // The first call for an uncached book answers state=querying while ABR
+            // runs the Prowlarr search, so give it a couple of chances.
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                using var response = await GetAsync(settings, url);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning($"AudioBookRequest sources for {audiobook.Asin} returned {response.StatusCode}");
+                    return Array.Empty<AudiobookSource>();
+                }
+
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var state = GetString(document.RootElement, "state");
+
+                if (state == "ok" && document.RootElement.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
+                {
+                    return sources.EnumerateArray()
+                        .Select(MapSource)
+                        .Where(x => x != null)
+                        .OrderByDescending(x => x.Seeders)
+                        .ToList();
+                }
+
+                if (state == "uncached")
+                    return Array.Empty<AudiobookSource>();
+
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+
+            return Array.Empty<AudiobookSource>();
+        }
+
+        public async Task<bool> RequestSourceAsync(Audiobook audiobook, AudiobookSource source)
+        {
+            var settings = _settingsProvider.Provider();
+            var baseUrl = GetBaseUrl(settings);
+            var asin = Uri.EscapeDataString(audiobook.Asin);
+
+            // Ensure the request exists so the book is tracked, then grab the release
+            // the user picked (ABR's auto-download should be off when the bot is used).
+            using (var create = await PostAsync(settings, $"{baseUrl}/api/requests/{asin}"))
+            {
+                if (!create.IsSuccessStatusCode && (int)create.StatusCode != 409)
+                    _logger.LogWarning($"AudioBookRequest request for {audiobook.Asin} returned {create.StatusCode}");
+            }
+
+            var payload = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                { "guid", source.Guid },
+                { "indexer_id", source.IndexerId },
+            });
+
+            using var response = await PostJsonAsync(settings, $"{baseUrl}/api/requests/{asin}/download", payload);
+
+            if (response.IsSuccessStatusCode)
+            {
+                audiobook.Requested = true;
+                return true;
+            }
+
+            _logger.LogError($"AudioBookRequest refused source {source.Title} for {audiobook.Asin}: {response.StatusCode}");
+            return false;
+        }
+
+        private static AudiobookSource MapSource(JsonElement entry)
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                return null;
+
+            return new AudiobookSource
+            {
+                Guid = GetString(entry, "guid"),
+                IndexerId = GetInt(entry, "indexer_id"),
+                Indexer = GetString(entry, "indexer"),
+                Title = GetString(entry, "title"),
+                SizeBytes = (long)(GetDouble(entry, "size") ?? 0),
+                Seeders = GetInt(entry, "seeders"),
+                Leechers = GetInt(entry, "leechers"),
+                Published = GetString(entry, "publish_date"),
+            };
+        }
+
+        private Task<HttpResponseMessage> PostJsonAsync(AudiobookRequestSettings settings, string url, string json)
+        {
+            return CreateClient(settings).PostAsync(url, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        }
+
         private async Task<List<Audiobook>> GetRequestsAsync(AudiobookRequestSettings settings)
         {
             using var response = await GetAsync(settings, $"{GetBaseUrl(settings)}/api/requests");
