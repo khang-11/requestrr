@@ -78,6 +78,17 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
 
         public async Task<Audiobook> GetAudiobookAsync(AudiobookRequest request, string asin)
         {
+            // Ask AudioBookRequest first: _lastSeen holds whatever the catalogue
+            // search saw, so its download_state/download_progress are stale the
+            // moment a download starts (that is why progress never showed).
+            var requested = (await GetRequestsAsync(_settingsProvider.Provider()))
+                .FirstOrDefault(x => x.Asin == asin);
+            if (requested != null)
+            {
+                _lastSeen[asin] = requested;
+                return requested;
+            }
+
             if (_lastSeen.TryGetValue(asin, out var cached))
                 return cached;
 

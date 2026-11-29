@@ -20,6 +20,7 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
             public ulong ChannelId;
             public ulong MessageId;
             public string Asin;
+            public ulong UserId;
             public DateTime StartedAt = DateTime.UtcNow;
         }
 
@@ -28,12 +29,12 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
 
         private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
 
-        public void Track(ulong channelId, ulong messageId, string asin)
+        public void Track(ulong channelId, ulong messageId, string asin, ulong userId)
         {
             if (string.IsNullOrWhiteSpace(asin))
                 return;
 
-            _watches[$"{channelId}/{messageId}"] = new Watch { ChannelId = channelId, MessageId = messageId, Asin = asin };
+            _watches[$"{channelId}/{messageId}"] = new Watch { ChannelId = channelId, MessageId = messageId, Asin = asin, UserId = userId };
         }
 
         public void Start(DiscordClient client, IAudiobookSearcher searcher, ILogger logger)
@@ -62,7 +63,7 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
 
                             if (audiobook.Available)
                             {
-                                await message.ModifyAsync($"**{Truncate(audiobook.Title, 120)}** is in your library — enjoy!");
+                                await message.ModifyAsync($"<@{watch.UserId}> **{Truncate(audiobook.Title, 120)}** is in your library — enjoy!");
                                 _watches.TryRemove(entry.Key, out _);
                                 continue;
                             }

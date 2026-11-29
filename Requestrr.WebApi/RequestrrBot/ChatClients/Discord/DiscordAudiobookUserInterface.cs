@@ -80,7 +80,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             try
             {
                 var message = await _interactionContext.GetOriginalResponseAsync();
-                Watcher?.Track(message.ChannelId, message.Id, audiobook.Asin);
+                Watcher?.Track(message.ChannelId, message.Id, audiobook.Asin, _interactionContext.User.Id);
             }
             catch
             {
