@@ -158,8 +158,12 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
                 ReleaseDate = GetString(book, "release_date"),
                 Author = string.Join(", ", GetStrings(book, "authors")),
                 Narrator = string.Join(", ", GetStrings(book, "narrators")),
+                // `fulfilled` is set by AudioBookRequest only once Audiobookshelf
+                // reports the book in the library, so it is a real "it's here" flag.
                 Available = GetBool(book, "fulfilled") || GetBool(book, "downloaded"),
                 RuntimeMinutes = GetInt(book, "runtime_length_min"),
+                DownloadState = GetString(book, "download_state"),
+                DownloadProgress = GetDouble(book, "download_progress"),
             };
 
             var subtitle = GetString(book, "subtitle");
@@ -219,6 +223,13 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest
         private static bool GetBool(JsonElement element, string name)
         {
             return element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+        }
+
+        private static double? GetDouble(JsonElement element, string name)
+        {
+            return element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+                ? value.GetDouble()
+                : null;
         }
 
         private static int GetInt(JsonElement element, string name)

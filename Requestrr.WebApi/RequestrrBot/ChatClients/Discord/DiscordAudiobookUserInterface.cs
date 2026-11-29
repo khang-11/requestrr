@@ -100,7 +100,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
 
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent(Language.Current.DiscordCommandAudiobookAlreadyRequested.ReplaceTokens(audiobook))
+                    .WithContent(
+                        $"{Language.Current.DiscordCommandAudiobookAlreadyRequested.ReplaceTokens(audiobook)} ({DescribeProgress(audiobook)})")
                     .AddEmbed(GenerateAudiobookDetails(audiobook))
                     .AddComponents(requestedButton));
         }
@@ -197,9 +198,25 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             if (audiobook.Available)
                 parts.Add("already in library");
             else if (audiobook.Requested)
-                parts.Add("already requested");
+                parts.Add(DescribeProgress(audiobook));
 
             return LimitStringSize(string.Join(" · ", parts));
+        }
+
+        private static string DescribeProgress(Audiobook audiobook)
+        {
+            var percent = audiobook.DownloadProgress.HasValue
+                ? (int)Math.Round(audiobook.DownloadProgress.Value * 100)
+                : 0;
+
+            return audiobook.DownloadState switch
+            {
+                "downloading" => $"downloading {percent}%",
+                "complete" => "downloaded, waiting for the library scan",
+                "queued" => "queued for download",
+                "error" => "download failed",
+                _ => "already requested",
+            };
         }
 
         private static string LimitStringSize(string value, int max = 95)
