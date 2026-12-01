@@ -13,6 +13,7 @@
       "MovieRoles": [],
       "MusicRoles": [],
       "AudiobookRoles": [],
+      "EbookRoles": [],
       "MonitoredChannels": [],
       "RequestApprovalAdminRoleIds": [],
       "RequestApprovalAdminChannelIds": [],
@@ -29,6 +30,20 @@
     "Language": "english"
   },
   "DownloadClients": {
+    "ProwlarrEbooks": {
+      "Hostname": "",
+      "Port": 9696,
+      "ApiKey": "",
+      "BaseUrl": "",
+      "UseSSL": false,
+      "MaxResults": 5,
+      "CalibreWebHostname": "",
+      "CalibreWebPort": 8083,
+      "CalibreWebBaseUrl": "",
+      "CalibreWebUsername": "",
+      "CalibreWebPassword": "",
+      "CalibreWebUseSSL": false
+    },
     "AudioBookRequest": {
       "Hostname": "",
       "Port": 8000,
@@ -143,6 +158,9 @@
   "TvShows": {
     "Client": "Disabled",
     "Restrictions": "None"
+  },
+  "Ebooks": {
+    "Client": "Disabled"
   },
   "Port": 4545,
   "BaseUrl": "",

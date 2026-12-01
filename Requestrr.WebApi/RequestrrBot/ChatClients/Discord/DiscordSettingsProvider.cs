@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using Requestrr.WebApi.RequestrrBot.DownloadClients;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Ombi;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
@@ -29,12 +30,15 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 MusicDownloadClientConfigurationHash = ComputeMusicClientConfigurationHashCode(settings),
                 AudiobookDownloadClient = settings.Audiobooks.Client,
                 AudiobookDownloadClientConfigurationHash = ComputeAudiobookClientConfigurationHashCode(settings),
+                EbookDownloadClient = settings.Ebooks.Client,
+                EbookDownloadClientConfigurationHash = ComputeEbookClientConfigurationHashCode(settings),
                 StatusMessage = settings.ChatClients.Discord.StatusMessage,
                 MonitoredChannels = settings.ChatClients.Discord.MonitoredChannels.ToObject<string[]>(),
                 TvShowRoles = settings.ChatClients.Discord.TvShowRoles.ToObject<string[]>(),
                 MovieRoles = settings.ChatClients.Discord.MovieRoles.ToObject<string[]>(),
                 MusicRoles = settings.ChatClients.Discord.MusicRoles.ToObject<string[]>(),
                 AudiobookRoles = settings.ChatClients.Discord.AudiobookRoles.ToObject<string[]>() ?? Array.Empty<string>(),
+                EbookRoles = settings.ChatClients.Discord.EbookRoles.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminRoleIds = settings.ChatClients.Discord.RequestApprovalAdminRoleIds.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminChannelIds = settings.ChatClients.Discord.RequestApprovalAdminChannelIds.ToObject<string[]>() ?? Array.Empty<string>(),
                 RequestApprovalAdminChannelAllRequests = settings.ChatClients.Discord.RequestApprovalAdminChannelAllRequests ?? null,
@@ -175,6 +179,29 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 hash.Add(clientSettings.ApiKey);
                 hash.Add(clientSettings.UseSSL);
                 hash.Add(clientSettings.MaxResults);
+            }
+
+            return hash.ToHashCode();
+        }
+
+        public int ComputeEbookClientConfigurationHashCode(dynamic settings)
+        {
+            HashCode hash = new HashCode();
+
+            if (settings.Ebooks.Client == DownloadClient.ProwlarrEbooks)
+            {
+                ProwlarrEbookSettings clientSettings = new ProwlarrEbookSettingsProvider().Provider();
+
+                hash.Add(clientSettings.Hostname);
+                hash.Add(clientSettings.Port);
+                hash.Add(clientSettings.ApiKey);
+                hash.Add(clientSettings.UseSSL);
+                hash.Add(clientSettings.MaxResults);
+                hash.Add(clientSettings.CalibreWebHostname);
+                hash.Add(clientSettings.CalibreWebPort);
+                hash.Add(clientSettings.CalibreWebBaseUrl);
+                hash.Add(clientSettings.CalibreWebUsername);
+                hash.Add(clientSettings.CalibreWebUseSSL);
             }
 
             return hash.ToHashCode();

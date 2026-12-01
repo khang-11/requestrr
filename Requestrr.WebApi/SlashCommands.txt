@@ -11,6 +11,7 @@ using Requestrr.WebApi.RequestrrBot.Movies;
 using Requestrr.WebApi.RequestrrBot.TvShows;
 using Requestrr.WebApi.RequestrrBot.Music;
 using Requestrr.WebApi.RequestrrBot.Audiobooks;
+using Requestrr.WebApi.RequestrrBot.Ebooks;
 using Requestrr.WebApi.RequestrrBot.Locale;
 using System.Collections.Generic;
 
@@ -167,6 +168,27 @@ namespace Requestrr.WebApi.RequestrrBot
                 }
             }
             [AUDIOBOOK_COMMAND_END]
+
+            [EBOOK_COMMAND_START]
+            [SlashCommand("[REQUEST_EBOOK_TITLE_NAME]", "[REQUEST_EBOOK_TITLE_DESCRIPTION]")]
+            [RequireRoles(new ulong[] { [REQUIRED_EBOOK_ROLE_IDS] })]
+            [RequireChannels(new ulong[] { [REQUIRED_CHANNEL_IDS] })]
+            public async Task EbookByName[EBOOK_CATEGORY_ID](InteractionContext ctx, [Option("[REQUEST_EBOOK_TITLE_OPTION_NAME]", "[REQUEST_EBOOK_TITLE_OPTION_DESCRIPTION]")] string title)
+            {
+                try
+                {
+                    var settings = _serviceProvider.Get<DiscordSettingsProvider>().Provide();
+                    await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral(settings.AutomaticallyPurgeCommandMessages).WithContent(Language.Current.DiscordCommandSending));
+
+                    var workFlow = _serviceProvider.Get<EbookWorkflowFactory>().CreateRequestingWorkflow(ctx.Interaction, [EBOOK_CATEGORY_ID]);
+                    await workFlow.SearchEbooksAsync(title.Trim());
+                }
+                catch (System.Exception ex)
+                {
+                    _logger.LogError(ex, $"Error while searching ebooks for {title} : " + ex.Message);
+                }
+            }
+            [EBOOK_COMMAND_END]
         }
         [REQUEST_COMMAND_END]
 

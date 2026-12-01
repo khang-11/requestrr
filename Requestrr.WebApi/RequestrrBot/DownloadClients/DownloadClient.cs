@@ -9,5 +9,6 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients
         public const string Overseerr = "Overseerr";
         public const string Lidarr = "Lidarr";
         public const string AudioBookRequest = "AudioBookRequest";
+        public const string ProwlarrEbooks = "ProwlarrEbooks";
     }
 }

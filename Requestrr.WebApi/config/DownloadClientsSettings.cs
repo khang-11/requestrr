@@ -1,7 +1,8 @@
-﻿using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Ombi;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Radarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Sonarr;
 
@@ -17,5 +18,7 @@ namespace Requestrr.WebApi.config
         public LidarrSettings Lidarr { get; set; }
 
         public AudiobookRequestSettings AudioBookRequest { get; set; }
+
+        public ProwlarrEbookSettings ProwlarrEbooks { get; set; }
     }
 }

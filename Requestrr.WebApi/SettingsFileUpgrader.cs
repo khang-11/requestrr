@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Radarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Sonarr;
@@ -375,6 +376,37 @@ namespace Requestrr.WebApi
                 ((JObject)settingsJson["DownloadClients"]).Add("AudioBookRequest", JToken.FromObject(abrBlankSettings));
                 ((JObject)settingsJson).Add("Audiobooks", JToken.FromObject(audiobooksClient));
                 ((JObject)settingsJson.ChatClients.Discord).Add("AudiobookRoles", JToken.FromObject(new List<string>()));
+                File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
+            }
+
+            if (settingsJson.Version.ToString().Equals("2.1.5", StringComparison.InvariantCultureIgnoreCase))
+            {
+                settingsJson.Version = "2.1.6";
+
+                var prowlarrEbookSettings = new
+                {
+                    Hostname = string.Empty,
+                    Port = 9696,
+                    ApiKey = string.Empty,
+                    BaseUrl = string.Empty,
+                    UseSSL = false,
+                    MaxResults = 5,
+                    CalibreWebHostname = string.Empty,
+                    CalibreWebPort = 8083,
+                    CalibreWebBaseUrl = string.Empty,
+                    CalibreWebUsername = string.Empty,
+                    CalibreWebPassword = string.Empty,
+                    CalibreWebUseSSL = false,
+                };
+
+                var ebooksClient = new
+                {
+                    Client = "Disabled"
+                };
+
+                ((JObject)settingsJson["DownloadClients"]).Add("ProwlarrEbooks", JToken.FromObject(prowlarrEbookSettings));
+                ((JObject)settingsJson).Add("Ebooks", JToken.FromObject(ebooksClient));
+                ((JObject)settingsJson.ChatClients.Discord).Add("EbookRoles", JToken.FromObject(new List<string>()));
                 File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
             }
         }

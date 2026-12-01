@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -153,6 +153,38 @@ namespace Requestrr.WebApi.RequestrrBot
             lock (_lock)
             {
                 _cachedNotifications.Audiobooks = JToken.FromObject(Array.Empty<int>());
+                _hasChanged = true;
+            }
+        }
+
+
+        /// <summary>
+        /// Clears all ebook notifications
+        /// </summary>
+        public static void ClearAllEbookNotifications()
+        {
+            lock (_lock)
+            {
+                _cachedNotifications.Ebooks = JToken.FromObject(Array.Empty<int>());
+                _hasChanged = true;
+            }
+        }
+
+
+        /// <summary>
+        /// Ebook arrivals are keyed by the normalised search query (see
+        /// EbooksNotificationsRepository): Calibre-Web knows titles, not releases.
+        /// </summary>
+        public static void WriteEbooks(Dictionary<string, string[]> ebookNotifications)
+        {
+            lock (_lock)
+            {
+                _cachedNotifications.Ebooks = JToken.FromObject(ebookNotifications.Select(x => new
+                {
+                    UserId = x.Key,
+                    EbookQueries = x.Value
+                }).ToArray());
+
                 _hasChanged = true;
             }
         }

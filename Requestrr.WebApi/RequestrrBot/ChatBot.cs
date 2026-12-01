@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,6 +33,9 @@ using Requestrr.WebApi.RequestrrBot.TvShows;
 using Requestrr.WebApi.RequestrrBot.Approvals;
 using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
+using Requestrr.WebApi.RequestrrBot.Ebooks;
+using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
 
 namespace Requestrr.WebApi.RequestrrBot
 {
@@ -43,6 +46,7 @@ namespace Requestrr.WebApi.RequestrrBot
         private TvShowNotificationEngine _tvShowNotificationEngine;
         private MusicNotificationEngine _musicNotificationEngine;
         private AudiobookNotificationEngine _audiobookNotificationEngine;
+        private EbookNotificationEngine _ebookNotificationEngine;
         private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<ChatBot> _logger;
         private readonly DiscordSettingsProvider _discordSettingsProvider;
@@ -54,10 +58,12 @@ namespace Requestrr.WebApi.RequestrrBot
         private TvShowWorkflowFactory _tvShowWorkflowFactory;
         private MusicWorkflowFactory _musicWorkflowFactory;
         private AudiobookWorkflowFactory _audiobookWorkflowFactory;
+        private EbookWorkflowFactory _ebookWorkflowFactory;
         private MovieNotificationsRepository _movieNotificationRepository = new MovieNotificationsRepository();
         private TvShowNotificationsRepository _tvShowNotificationRepository = new TvShowNotificationsRepository();
         private MusicNotificationsRepository _musicNotificationRepository = new MusicNotificationsRepository();
         private AudiobooksNotificationsRepository _audiobookNotificationRepository = new AudiobooksNotificationsRepository();
+        private EbooksNotificationsRepository _ebookNotificationRepository = new EbooksNotificationsRepository();
         private RequestApprovalRepository _requestApprovalRepository = new RequestApprovalRepository();
         private OverseerrClient _overseerrClient;
         private OmbiClient _ombiDownloadClient;
@@ -65,6 +71,7 @@ namespace Requestrr.WebApi.RequestrrBot
         private SonarrClient _sonarrDownloadClient;
         private LidarrClient _lidarrDownloadClient;
         private AudiobookRequestClient _audiobookRequestClient;
+        private ProwlarrEbookClient _prowlarrEbookClient;
         private SlashCommandsExtension _slashCommands = null;
         private HashSet<ulong> _currentGuilds = new HashSet<ulong>();
         private Language _previousLanguage = Language.Current;
@@ -93,6 +100,8 @@ namespace Requestrr.WebApi.RequestrrBot
             _musicWorkflowFactory = new MusicWorkflowFactory(_discordSettingsProvider, _musicNotificationRepository, _lidarrDownloadClient);
             _audiobookRequestClient = new AudiobookRequestClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<AudiobookRequestClient>>(), serviceProvider.Get<AudiobookRequestSettingsProvider>());
             _audiobookWorkflowFactory = new AudiobookWorkflowFactory(_discordSettingsProvider, _audiobookNotificationRepository, _audiobookRequestClient, _audiobookProgressWatcher);
+            _prowlarrEbookClient = new ProwlarrEbookClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<ProwlarrEbookClient>>(), serviceProvider.Get<ProwlarrEbookSettingsProvider>());
+            _ebookWorkflowFactory = new EbookWorkflowFactory(_discordSettingsProvider, _ebookNotificationRepository, _prowlarrEbookClient);
         }
 
         public async void Start()
@@ -217,6 +226,7 @@ namespace Requestrr.WebApi.RequestrrBot
                             .AddSingleton<TvShowWorkflowFactory>(_tvShowWorkflowFactory)
                             .AddSingleton<MusicWorkflowFactory>(_musicWorkflowFactory)
                             .AddSingleton<AudiobookWorkflowFactory>(_audiobookWorkflowFactory)
+                            .AddSingleton<EbookWorkflowFactory>(_ebookWorkflowFactory)
                             .BuildServiceProvider()
                     });
 
@@ -431,6 +441,25 @@ namespace Requestrr.WebApi.RequestrrBot
 
             try
             {
+                if (_ebookNotificationEngine != null)
+                {
+                    await _ebookNotificationEngine.StopAsync();
+                }
+
+                if (_currentSettings.EbookDownloadClient != DownloadClient.Disabled && _currentSettings.NotificationMode != NotificationMode.Disabled)
+                {
+                    _ebookNotificationEngine = _ebookWorkflowFactory.CreateEbookNotificationEngine(_client, _logger);
+                }
+
+                _ebookNotificationEngine?.Start();
+            }
+            catch (System.Exception ex)
+            {
+                _logger.LogError(ex, "Error while starting ebook notification engine: " + ex.Message);
+            }
+
+            try
+            {
                 await SyncPendingOverseerrApprovalsAsync();
                 ScheduleOverseerrApprovalSyncRetries();
             }
@@ -524,6 +553,19 @@ namespace Requestrr.WebApi.RequestrrBot
                     {
                         await CreateMusicNotificationWorkflow(e)
                             .AddNotificationArtistAsync(e.Id.Split("/").Skip(1).First(), e.Id.Split("/").Last());
+                    }
+                    else if (e.Id.ToLower().StartsWith("ebs"))
+                    {
+                        var parts = e.Id.Split("/").Skip(1).ToArray();
+                        var categoryId = int.Parse(parts[1]);
+
+                        if (e.Values != null && e.Values.Any())
+                        {
+                            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                                .WithContent("📥 Sending the request to Prowlarr…"));
+
+                            await CreateEbookRequestWorkFlow(e, categoryId).HandleSelectionAsync(e.Values.Single());
+                        }
                     }
                     else if (e.Id.ToLower().StartsWith("aunr"))
                     {
@@ -1357,6 +1399,15 @@ namespace Requestrr.WebApi.RequestrrBot
         private AudiobookRequestingWorkflow CreateAudiobookRequestWorkFlow(ComponentInteractionCreateEventArgs e, int categoryId)
         {
             return _audiobookWorkflowFactory.CreateRequestingWorkflow(e.Interaction, categoryId);
+        }
+
+
+        /// <summary>
+        /// Returns the Ebooks requesting workflow
+        /// </summary>
+        private EbookRequestingWorkflow CreateEbookRequestWorkFlow(ComponentInteractionCreateEventArgs e, int categoryId)
+        {
+            return _ebookWorkflowFactory.CreateRequestingWorkflow(e.Interaction, categoryId);
         }
 
 

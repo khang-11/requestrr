@@ -13,6 +13,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         public string[] MovieRoles { get; set; }
         public string[] MusicRoles { get; set; }
         public string[] AudiobookRoles { get; set; }
+        public string[] EbookRoles { get; set; }
         public string MovieDownloadClient { get; set; }
         public int MovieDownloadClientConfigurationHash { get; set; }
         public string TvShowDownloadClient { get; set; }
@@ -21,6 +22,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         public int MusicDownloadClientConfigurationHash { get; set; }
         public string AudiobookDownloadClient { get; set; }
         public int AudiobookDownloadClientConfigurationHash { get; set; }
+        public string EbookDownloadClient { get; set; }
+        public int EbookDownloadClientConfigurationHash { get; set; }
         public string[] RequestApprovalAdminRoleIds { get; set; }
         public string[] RequestApprovalAdminChannelIds { get; set; }
         public bool RequestApprovalAdminChannelAllRequests { get; set; }
@@ -44,6 +47,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                    (MovieRoles ?? Array.Empty<string>()).SequenceEqual(settings.MovieRoles ?? Array.Empty<string>()) &&
                    (MusicRoles ?? Array.Empty<string>()).SequenceEqual(settings.MusicRoles ?? Array.Empty<string>()) &&
                    (AudiobookRoles ?? Array.Empty<string>()).SequenceEqual(settings.AudiobookRoles ?? Array.Empty<string>()) &&
+                   (EbookRoles ?? Array.Empty<string>()).SequenceEqual(settings.EbookRoles ?? Array.Empty<string>()) &&
                    MovieDownloadClient == settings.MovieDownloadClient &&
                    MovieDownloadClientConfigurationHash == settings.MovieDownloadClientConfigurationHash &&
                    TvShowDownloadClient == settings.TvShowDownloadClient &&
@@ -52,6 +56,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                    MusicDownloadClientConfigurationHash == settings.MusicDownloadClientConfigurationHash &&
                    AudiobookDownloadClient == settings.AudiobookDownloadClient &&
                    AudiobookDownloadClientConfigurationHash == settings.AudiobookDownloadClientConfigurationHash &&
+                   EbookDownloadClient == settings.EbookDownloadClient &&
+                   EbookDownloadClientConfigurationHash == settings.EbookDownloadClientConfigurationHash &&
                    (RequestApprovalAdminRoleIds ?? Array.Empty<string>()).SequenceEqual(settings.RequestApprovalAdminRoleIds ?? Array.Empty<string>()) &&
                    (RequestApprovalAdminChannelIds ?? Array.Empty<string>()).SequenceEqual(settings.RequestApprovalAdminChannelIds ?? Array.Empty<string>()) &&
                    RequestApprovalAdminChannelAllRequests == settings.RequestApprovalAdminChannelAllRequests &&
@@ -76,6 +82,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             hash.Add(TvShowRoles);
             hash.Add(MusicRoles);
             hash.Add(AudiobookRoles);
+            hash.Add(EbookRoles);
             hash.Add(MovieDownloadClient);
             hash.Add(MovieDownloadClientConfigurationHash);
             hash.Add(TvShowDownloadClient);
@@ -84,6 +91,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             hash.Add(MusicDownloadClientConfigurationHash);
             hash.Add(AudiobookDownloadClient);
             hash.Add(AudiobookDownloadClientConfigurationHash);
+            hash.Add(EbookDownloadClient);
+            hash.Add(EbookDownloadClientConfigurationHash);
             hash.Add(RequestApprovalAdminRoleIds);
             hash.Add(RequestApprovalAdminChannelIds);
             hash.Add(RequestApprovalAdminChannelAllRequests);
