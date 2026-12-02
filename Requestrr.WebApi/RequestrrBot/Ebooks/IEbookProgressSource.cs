@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Requestrr.WebApi.RequestrrBot.Ebooks
@@ -57,5 +58,42 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     {
         /// <summary>The state of the last request made for this normalised query, or null.</summary>
         Task<EbookProgress> GetProgressAsync(string query);
+    }
+
+    /// <summary>One release a source offered for a request that was handed back.</summary>
+    public class EbookRelease
+    {
+        /// <summary>Short digest; the select-menu value and the grab's handle.</summary>
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Format { get; set; }
+        public long? SizeBytes { get; set; }
+        public int Score { get; set; }
+        public string Language { get; set; }
+    }
+
+    public class EbookGrabResult
+    {
+        public bool Ok { get; set; }
+        /// <summary>The normalised query the grabbed request answers, for resuming progress edits.</summary>
+        public string Query { get; set; }
+        public string Title { get; set; }
+    }
+
+    /// <summary>
+    /// Clients that can list the releases behind a hand-back and grab the one the
+    /// user picked — "nothing scored high enough, here are the candidates, choose".
+    ///
+    /// Only a client with a server-side request queue can do this (BookOrbit: the
+    /// self-fulfilment routes, which resolve the download link itself, so no URL and
+    /// no credential ever leaves the server).
+    /// </summary>
+    public interface IEbookReleasePicker
+    {
+        /// <summary>Ranked releases for the last request made for this query.</summary>
+        Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query);
+
+        /// <summary>Grab one, by the id this client handed out.</summary>
+        Task<EbookGrabResult> GrabReleaseAsync(string releaseId);
     }
 }

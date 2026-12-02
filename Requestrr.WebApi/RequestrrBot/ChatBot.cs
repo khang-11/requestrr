@@ -563,6 +563,11 @@ namespace Requestrr.WebApi.RequestrrBot
                         await CreateMusicNotificationWorkflow(e)
                             .AddNotificationArtistAsync(e.Id.Split("/").Skip(1).First(), e.Id.Split("/").Last());
                     }
+                    else if (e.Id.ToLower().StartsWith("ebg/"))
+                    {
+                        // a release picked for a request BookOrbit handed back
+                        await HandleEbookReleasePickAsync(e);
+                    }
                     else if (e.Id.ToLower().StartsWith("ebs"))
                     {
                         var parts = e.Id.Split("/").Skip(1).ToArray();
@@ -1408,6 +1413,44 @@ namespace Requestrr.WebApi.RequestrrBot
         private AudiobookRequestingWorkflow CreateAudiobookRequestWorkFlow(ComponentInteractionCreateEventArgs e, int categoryId)
         {
             return _audiobookWorkflowFactory.CreateRequestingWorkflow(e.Interaction, categoryId);
+        }
+
+
+        /// <summary>
+        /// Grab the release picked from a hand-back picker, then resume the live
+        /// progress edits on this same message.
+        /// </summary>
+        private async Task HandleEbookReleasePickAsync(ComponentInteractionCreateEventArgs e)
+        {
+            if (e.Values == null || !e.Values.Any())
+                return;
+
+            var picker = _ebookWorkflowFactory.CreateReleasePicker(_currentSettings);
+
+            if (picker == null)
+            {
+                await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
+                    new DiscordInteractionResponseBuilder().WithContent("This client cannot grab a chosen release."));
+                return;
+            }
+
+            await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
+                new DiscordInteractionResponseBuilder().WithContent("📥 Starting the download…"));
+
+            var result = await picker.GrabReleaseAsync(e.Values.Single());
+
+            if (result == null || !result.Ok)
+            {
+                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                    .WithContent("Could not start that download — ask me to search again."));
+                return;
+            }
+
+            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                .WithContent($"📥 **{result.Title}** — downloading (this message keeps you posted)"));
+
+            if (ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var userId))
+                _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, userId);
         }
 
 

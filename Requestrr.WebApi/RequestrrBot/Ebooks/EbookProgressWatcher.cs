@@ -1,8 +1,10 @@
 using DSharpPlus;
+using DSharpPlus.Entities;
 using Microsoft.Extensions.Logging;
 using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Requestrr.WebApi.RequestrrBot.Ebooks
@@ -41,6 +43,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private volatile bool _running;
         private DiscordClient _client;
         private IEbookProgressSource _source;
+        private IEbookReleasePicker _picker;
         private EbooksNotificationsRepository _notifications;
         private ILogger _logger;
 
@@ -66,6 +69,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
             _client = client;
             _source = source;
+            _picker = source as IEbookReleasePicker;
             _notifications = notifications;
             _logger = logger;
 
@@ -134,10 +138,37 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                             if (progress.State == EbookProgressState.NeedsAttention)
                             {
                                 // Not a failure and not progress: nothing will happen
-                                // until somebody picks a release in BookOrbit. Stop
-                                // watching (the message would otherwise repeat forever)
-                                // and leave the pending notification alone — if they do
-                                // pick one, the arrival DM still fires.
+                                // until a release is picked. If the client can list them,
+                                // the picker goes on this message and the watch stops —
+                                // the interaction handler re-tracks it after the grab.
+                                var releases = _picker == null
+                                    ? null
+                                    : await _picker.GetReleasesAsync(watch.Query);
+
+                                if (releases != null && releases.Count > 0)
+                                {
+                                    var options = releases
+                                        .Take(5)
+                                        .Select((release, index) => new DiscordSelectComponentOption(
+                                            $"{index + 1}. {Truncate(release.Title, 80)}",
+                                            release.Id,
+                                            Describe(release)))
+                                        .ToList();
+
+                                    var select = new DiscordSelectComponent(
+                                        $"Ebg/{watch.UserId}",
+                                        "Pick a release to download",
+                                        options);
+
+                                    await message.ModifyAsync(new DiscordMessageBuilder()
+                                        .WithContent($"⚠️ **{Truncate(progress.Title, 120)}** — nothing scored high "
+                                            + "enough to grab automatically. Pick the release you want:")
+                                        .AddComponents(select));
+
+                                    _watches.TryRemove(entry.Key, out _);
+                                    continue;
+                                }
+
                                 await message.ModifyAsync(
                                     $"⚠️ **{Truncate(progress.Title, 120)}** — needs a release picked by hand"
                                     + $"{Detail(progress)}. Open BookOrbit → Requests to choose one; "
@@ -164,6 +195,23 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                     }
                 }
             });
+        }
+
+        private static string Describe(EbookRelease release)
+        {
+            var size = release.SizeBytes.HasValue && release.SizeBytes.Value > 0
+                ? $"{release.SizeBytes.Value / 1024.0 / 1024.0:0} MiB"
+                : null;
+
+            var parts = new[]
+            {
+                release.Score > 0 ? $"{release.Score} pts" : null,
+                release.Format,
+                size,
+                release.Language,
+            }.Where(part => !string.IsNullOrWhiteSpace(part));
+
+            return Truncate(string.Join(" · ", parts), 100);
         }
 
         private static string Detail(EbookProgress progress) =>

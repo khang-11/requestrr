@@ -35,7 +35,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
     /// second one is what makes a request go straight to searching instead of
     /// waiting for somebody to approve it in the app.
     /// </summary>
-    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource
+    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker
     {
         /// <summary>How long a picker selection can be redeemed for.</summary>
         private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
@@ -61,6 +61,14 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// behind <see cref="IEbookProgressSource"/>.
         /// </summary>
         private readonly ConcurrentDictionary<string, int> _requestIds = new ConcurrentDictionary<string, int>();
+
+        /// <summary>
+        /// release digest -> what the grab needs: which request it belongs to, the
+        /// indexer row and the release guid. BookOrbit resolves the download link from
+        /// those itself, so nothing here is a URL.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, (int RequestId, int IndexerId, string Guid, string Query, string Title)> _releases =
+            new ConcurrentDictionary<string, (int, int, string, string, string)>();
 
         /// <summary>picker id -> the candidate it stands for, and the query it answered.</summary>
         private readonly ConcurrentDictionary<string, (JObject Candidate, string Query, bool Available, DateTime CachedAt)> _candidates =
@@ -452,6 +460,106 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             }
 
             return progress;
+        }
+
+        /// <summary>
+        /// The releases behind a hand-back, best first. Uses the self-fulfilment route:
+        /// the request belongs to this key's user, so no approver is involved.
+        /// </summary>
+        public async Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query)
+        {
+            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+                return Array.Empty<EbookRelease>();
+
+            var settings = _settingsProvider.Provider();
+            if (settings == null)
+                return Array.Empty<EbookRelease>();
+
+            using var client = CreateClient(settings);
+            using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(
+                BuildUri(settings, $"api/v1/book-request-fulfilment/{requestId}/releases/search"), content);
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit release search for request {requestId} failed: {(int)response.StatusCode} {body}");
+                return Array.Empty<EbookRelease>();
+            }
+
+            var releases = JObject.Parse(body)["releases"] as JArray;
+
+            if (releases == null)
+                return Array.Empty<EbookRelease>();
+
+            var results = new List<EbookRelease>();
+
+            foreach (var release in releases.OfType<JObject>())
+            {
+                var guid = (string)release["guid"];
+                var indexerId = release["indexerId"]?.Value<int>() ?? 0;
+                var title = (string)release["title"] ?? query;
+
+                if (string.IsNullOrWhiteSpace(guid) || indexerId <= 0)
+                    continue;
+
+                var id = ShortId($"{indexerId}:{guid}");
+
+                _releases[id] = (requestId, indexerId, guid, query ?? string.Empty, title);
+
+                results.Add(new EbookRelease
+                {
+                    Id = id,
+                    Title = title,
+                    Format = (string)release["format"],
+                    SizeBytes = release["sizeBytes"]?.Type == JTokenType.Integer ? release["sizeBytes"].Value<long>() : (long?)null,
+                    Score = release["score"]?.Value<int>() ?? 0,
+                    Language = (string)release["language"],
+                });
+            }
+
+            return results;
+        }
+
+        /// <summary>Grab one release for the request the picker came from.</summary>
+        public async Task<EbookGrabResult> GrabReleaseAsync(string releaseId)
+        {
+            if (string.IsNullOrWhiteSpace(releaseId) || !_releases.TryGetValue(releaseId, out var release))
+            {
+                _logger.LogWarning($"Release {releaseId} is no longer in the picker cache; run the search again.");
+                return null;
+            }
+
+            var settings = _settingsProvider.Provider();
+            if (settings == null)
+                return null;
+
+            // A picked release is named by indexer and guid, never by URL: the server
+            // resolves the download link from its own search results.
+            var payload = new JObject
+            {
+                ["indexerId"] = release.IndexerId,
+                ["releaseGuid"] = release.Guid,
+            };
+
+            using var client = CreateClient(settings);
+            using var content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(
+                BuildUri(settings, $"api/v1/book-request-fulfilment/{release.RequestId}/grab"), content);
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit refused the grab for {release.Title}: {(int)response.StatusCode} {body}");
+                return null;
+            }
+
+            _logger.LogInformation($"Grabbed release \"{release.Title}\" for request {release.RequestId}");
+            _releases.TryRemove(releaseId, out _);
+
+            return new EbookGrabResult { Ok = true, Query = release.Query, Title = release.Title };
         }
 
         private Ebook ToEbook(JObject candidate, string query, bool available)

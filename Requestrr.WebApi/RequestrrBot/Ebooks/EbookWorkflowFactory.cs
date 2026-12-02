@@ -72,6 +72,12 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             return GetEbookClient<IEbookProgressSource>(settings);
         }
 
+        /// <summary>The release picker for the configured client, or null when it has none.</summary>
+        public IEbookReleasePicker CreateReleasePicker(DiscordSettings settings)
+        {
+            return GetEbookClient<IEbookReleasePicker>(settings);
+        }
+
         private T GetEbookClient<T>(DiscordSettings settings) where T : class
         {
             if (settings.EbookDownloadClient == DownloadClient.ProwlarrEbooks)
