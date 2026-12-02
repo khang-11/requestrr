@@ -9,7 +9,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     /// </summary>
     public class Ebook
     {
-        /// <summary>Prowlarr's release guid — also the key of the grab cache.</summary>
+        /// <summary>The client's id for this result — also the key of its candidate cache.</summary>
         public string Id { get; set; }
 
         public string Title { get; set; }
@@ -26,12 +26,12 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
         /// <summary>
         /// The user's search, normalised. This is what the notification engine
-        /// looks up in Calibre-Web, because the library title comes from metadata
-        /// and will not match the release name.
+        /// looks up in the library, because the stored title comes from metadata
+        /// and will not match what the user typed.
         /// </summary>
         public string Query { get; set; }
 
-        /// <summary>The book was already in the Calibre library when we searched.</summary>
+        /// <summary>The book was already in the library when we searched.</summary>
         public bool Available { get; set; }
 
         public double SizeMiB => SizeBytes / 1024.0 / 1024.0;

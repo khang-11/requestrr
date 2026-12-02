@@ -5,8 +5,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 {
     /// <summary>
     /// What the ebook UX has to be able to say. Kept deliberately small next to the
-    /// audiobook one: Prowlarr gives releases (not a catalogue with availability and
-    /// progress), and the only follow-up the slice promises is the arrival ping.
+    /// audiobook one: the only follow-up the slice promises is the arrival ping.
     /// </summary>
     public interface IEbookUserInterface
     {

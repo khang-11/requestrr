@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Requestrr.WebApi.RequestrrBot.DownloadClients;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Ombi;
@@ -202,6 +203,19 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 hash.Add(clientSettings.CalibreWebBaseUrl);
                 hash.Add(clientSettings.CalibreWebUsername);
                 hash.Add(clientSettings.CalibreWebUseSSL);
+            }
+
+            if (settings.Ebooks.Client == DownloadClient.BookOrbitEbooks)
+            {
+                BookOrbitEbookSettings clientSettings = new BookOrbitEbookSettingsProvider().Provider();
+
+                hash.Add(clientSettings.Hostname);
+                hash.Add(clientSettings.Port);
+                hash.Add(clientSettings.ApiKey);
+                hash.Add(clientSettings.BaseUrl);
+                hash.Add(clientSettings.UseSSL);
+                hash.Add(clientSettings.MaxResults);
+                hash.Add(clientSettings.LibraryId);
             }
 
             return hash.ToHashCode();

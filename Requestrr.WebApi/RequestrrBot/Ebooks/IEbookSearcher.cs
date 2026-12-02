@@ -13,7 +13,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         Task<Ebook> GetEbookAsync(EbookRequest request, string id);
 
         /// <summary>
-        /// Which of these normalised queries Calibre-Web already has, mapped to the
+        /// Which of these normalised queries the library already has, mapped to the
         /// title it found. Used both before a request ("already in the library") and
         /// by the notification engine (one look-up per pending query, per tick).
         /// </summary>

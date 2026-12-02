@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
 {
-    /// <summary>DMs each requester when their book shows up in Calibre-Web.</summary>
+    /// <summary>DMs each requester when their book shows up in the library (BookOrbit).</summary>
     public class PrivateMessageEbookNotifier : IEbookNotifier
     {
         private readonly DiscordClient _discordClient;
@@ -31,7 +31,7 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
 
             var embed = new DiscordEmbedBuilder()
                 .WithTitle(foundTitle)
-                .WithDescription($"Added to the library — it will show up on your Kobo / in Calibre-Web. (requested as \"{query}\")")
+                .WithDescription($"Added to the library — it is in BookOrbit now, and will sync to your Kobo. (requested as \"{query}\")")
                 .WithFooter("Powered by Requestrr");
 
             foreach (var userId in userIds)

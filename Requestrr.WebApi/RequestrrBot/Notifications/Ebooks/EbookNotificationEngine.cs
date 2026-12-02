@@ -9,8 +9,8 @@ using System.Threading.Tasks;
 namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
 {
     /// <summary>
-    /// Polls Calibre-Web once a minute for the books people are waiting on and DMs /
-    /// channel-posts when one appears in the library.
+    /// Polls the library once a minute for the books people are waiting on and DMs /
+    /// channel-posts when one appears in it.
     ///
     /// One OPDS look-up per pending query per tick (the audiobook engine does the
     /// same shape: one batched call, then per-key notifications). A pending entry is

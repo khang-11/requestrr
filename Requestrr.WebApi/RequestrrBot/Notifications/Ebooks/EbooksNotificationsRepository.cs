@@ -7,8 +7,8 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
 {
     /// <summary>
     /// Who is waiting on which book. The key is the *normalised search query* the
-    /// book was grabbed for, not a release id: the notification is answered by
-    /// Calibre-Web, which knows titles, not Prowlarr release rows.
+    /// book was requested with, not a request id: the notification is answered by
+    /// the library, which knows titles (and may get the book from anywhere).
     ///
     /// Persisted to notifications.json (written on a 1 minute timer by
     /// NotificationsFile), so a restart does not lose people's pings.
