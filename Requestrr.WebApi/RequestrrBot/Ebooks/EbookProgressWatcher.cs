@@ -1,0 +1,159 @@
+using DSharpPlus;
+using Microsoft.Extensions.Logging;
+using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
+using System;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
+
+namespace Requestrr.WebApi.RequestrrBot.Ebooks
+{
+    /// <summary>
+    /// Keeps the message the bot replied with up to date while the book is being
+    /// fetched, and finishes by mentioning the requester — instead of leaving the
+    /// reply frozen on "requested" and sending a DM minutes later.
+    ///
+    /// Same shape as <c>AudiobookProgressWatcher</c>: a dictionary of messages, a
+    /// background loop, edits in place. The differences are the shorter interval (a
+    /// Z-Library download is tens of seconds, not a torrent) and the fact that the
+    /// arrival notification is removed once the edit lands, so the DM engine does not
+    /// also fire for the same book. If this watcher loses the message (bot restart,
+    /// message deleted) the DM engine still covers the arrival.
+    /// </summary>
+    public class EbookProgressWatcher
+    {
+        private class Watch
+        {
+            public ulong ChannelId;
+            public ulong MessageId;
+            public string Query;
+            public ulong UserId;
+            public DateTime StartedAt = DateTime.UtcNow;
+        }
+
+        private static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan Ttl = TimeSpan.FromHours(2);
+
+        private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
+
+        // The bot restarts its engines whenever its settings change, so Start is called
+        // more than once per process; one loop reads these fields, and each Start just
+        // refreshes what it reads.
+        private volatile bool _running;
+        private DiscordClient _client;
+        private IEbookProgressSource _source;
+        private EbooksNotificationsRepository _notifications;
+        private ILogger _logger;
+
+        /// <summary>Remember a message to keep editing for this request.</summary>
+        public void Track(ulong channelId, ulong messageId, string query, ulong userId)
+        {
+            if (string.IsNullOrWhiteSpace(query))
+                return;
+
+            _watches[$"{channelId}/{messageId}"] = new Watch
+            {
+                ChannelId = channelId,
+                MessageId = messageId,
+                Query = Ebook.NormalizeQuery(query),
+                UserId = userId,
+            };
+        }
+
+        public void Start(DiscordClient client, IEbookProgressSource source, EbooksNotificationsRepository notifications, ILogger logger)
+        {
+            if (client == null || source == null)
+                return;
+
+            _client = client;
+            _source = source;
+            _notifications = notifications;
+            _logger = logger;
+
+            if (_running)
+                return;
+
+            _running = true;
+
+            _ = Task.Run(async () =>
+            {
+                while (_client != null)
+                {
+                    await Task.Delay(Interval);
+
+                    foreach (var entry in _watches.ToArray())
+                    {
+                        var watch = entry.Value;
+
+                        if (DateTime.UtcNow - watch.StartedAt > Ttl)
+                        {
+                            _watches.TryRemove(entry.Key, out _);
+                            continue;
+                        }
+
+                        try
+                        {
+                            var progress = await _source.GetProgressAsync(watch.Query);
+
+                            if (progress == null)
+                            {
+                                // the client lost the request (restart); leave it to the DM engine
+                                _watches.TryRemove(entry.Key, out _);
+                                continue;
+                            }
+
+                            var channel = await _client.GetChannelAsync(watch.ChannelId);
+                            var message = await channel.GetMessageAsync(watch.MessageId);
+
+                            if (message == null)
+                            {
+                                _watches.TryRemove(entry.Key, out _);
+                                continue;
+                            }
+
+                            if (progress.State == EbookProgressState.Available)
+                            {
+                                await message.ModifyAsync(
+                                    $"<@{watch.UserId}> 📚 **{Truncate(progress.Title, 120)}** is in the library — enjoy!");
+
+                                // the message *is* the notification now
+                                _notifications.RemoveNotification(watch.UserId.ToString(), watch.Query);
+                                _watches.TryRemove(entry.Key, out _);
+                                continue;
+                            }
+
+                            if (progress.State == EbookProgressState.Failed)
+                            {
+                                await message.ModifyAsync(
+                                    $"**{Truncate(progress.Title, 120)}** — the request failed{Detail(progress)}. "
+                                    + "Ask me again and I will look for another release.");
+
+                                _watches.TryRemove(entry.Key, out _);
+                                continue;
+                            }
+
+                            var state = progress.State == EbookProgressState.Downloading
+                                ? $"downloading {progress.Percent}%"
+                                : progress.State == EbookProgressState.Importing
+                                    ? "downloaded — importing into the library"
+                                    : "looking for a release";
+
+                            await message.ModifyAsync(
+                                $"📥 **{Truncate(progress.Title, 120)}** — {state} (updates every 15s)");
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger?.LogDebug(ex, "Ebook progress update failed for \"" + watch.Query + "\"");
+                            _watches.TryRemove(entry.Key, out _);
+                        }
+                    }
+                }
+            });
+        }
+
+        private static string Detail(EbookProgress progress) =>
+            string.IsNullOrWhiteSpace(progress.Detail) ? string.Empty : $" ({progress.Detail})";
+
+        private static string Truncate(string value, int max) =>
+            string.IsNullOrEmpty(value) || value.Length <= max ? value : value.Substring(0, max - 3) + "...";
+    }
+}

@@ -35,7 +35,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
     /// second one is what makes a request go straight to searching instead of
     /// waiting for somebody to approve it in the app.
     /// </summary>
-    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester
+    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource
     {
         /// <summary>How long a picker selection can be redeemed for.</summary>
         private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
@@ -53,6 +53,14 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<BookOrbitEbookClient> _logger;
         private readonly BookOrbitEbookSettingsProvider _settingsProvider;
+
+        /// <summary>
+        /// normalised query -> the BookOrbit request it became, so the live message can
+        /// report progress. BookOrbit is the one component that knows how far along a
+        /// request is; a Prowlarr hand-off has no equivalent, which is why this lives
+        /// behind <see cref="IEbookProgressSource"/>.
+        /// </summary>
+        private readonly ConcurrentDictionary<string, int> _requestIds = new ConcurrentDictionary<string, int>();
 
         /// <summary>picker id -> the candidate it stands for, and the query it answered.</summary>
         private readonly ConcurrentDictionary<string, (JObject Candidate, string Query, bool Available, DateTime CachedAt)> _candidates =
@@ -188,7 +196,11 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                 return false;
             }
 
-            var requestId = JObject.Parse(body)["request"]?["id"];
+            var requestId = JObject.Parse(body)["request"]?["id"]?.Value<int>();
+
+            if (requestId.HasValue)
+                _requestIds[ebook.Query] = requestId.Value;
+
             _logger.LogInformation($"BookOrbit is fetching {ebook.Title} for user {request?.User?.Username} (request {requestId})");
 
             return true;
@@ -360,6 +372,79 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             _logger.LogInformation($"BookOrbit metadata search for \"{query}\" returned {candidates.Count} candidate(s)");
 
             return candidates;
+        }
+
+        /// <summary>
+        /// GET /api/v1/book-requests/{id}: `status` moves pending → approved →
+        /// searching → grabbed → downloading → importing → available, and the
+        /// download row carries `progressPercent` while it is fetching.
+        /// </summary>
+        public async Task<EbookProgress> GetProgressAsync(string query)
+        {
+            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+                return null;
+
+            var settings = _settingsProvider.Provider();
+            if (settings == null)
+                return null;
+
+            using var client = CreateClient(settings);
+            using var response = await client.GetAsync(BuildUri(settings, $"api/v1/book-requests/{requestId}"));
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // deleted in the app; stop watching rather than reporting a ghost
+                _requestIds.TryRemove(query, out _);
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogDebug($"BookOrbit progress for request {requestId} failed: {(int)response.StatusCode}");
+                return null;
+            }
+
+            var request = JObject.Parse(await response.Content.ReadAsStringAsync());
+            var status = (string)request["status"] ?? string.Empty;
+            var download = request["download"] as JObject;
+
+            var progress = new EbookProgress
+            {
+                Title = (string)request["title"] ?? (string)download?["releaseTitle"] ?? query,
+                Percent = download?["progressPercent"]?.Value<int>() ?? 0,
+                Detail = (string)request["statusReason"],
+            };
+
+            switch (status)
+            {
+                case "available":
+                    progress.State = EbookProgressState.Available;
+                    _requestIds.TryRemove(query, out _);
+                    break;
+                case "importing":
+                    progress.State = EbookProgressState.Importing;
+                    progress.Percent = 100;
+                    break;
+                case "grabbed":
+                case "downloading":
+                    progress.State = EbookProgressState.Downloading;
+                    break;
+                case "failed":
+                case "rejected":
+                case "cancelled":
+                    progress.State = EbookProgressState.Failed;
+                    break;
+                case "pending":
+                case "approved":
+                case "searching":
+                    progress.State = EbookProgressState.Searching;
+                    break;
+                default:
+                    progress.State = EbookProgressState.Requested;
+                    break;
+            }
+
+            return progress;
         }
 
         private Ebook ToEbook(JObject candidate, string query, bool available)

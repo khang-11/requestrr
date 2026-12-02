@@ -19,17 +19,20 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private readonly EbooksNotificationsRepository _notificationsRepository;
         private readonly ProwlarrEbookClient _prowlarrEbookClient;
         private readonly BookOrbitEbookClient _bookOrbitEbookClient;
+        private readonly EbookProgressWatcher _progressWatcher;
 
         public EbookWorkflowFactory(
             DiscordSettingsProvider settingsProvider,
             EbooksNotificationsRepository ebooksNotificationsRepository,
             ProwlarrEbookClient prowlarrEbookClient,
-            BookOrbitEbookClient bookOrbitEbookClient)
+            BookOrbitEbookClient bookOrbitEbookClient,
+            EbookProgressWatcher progressWatcher)
         {
             _settingsProvider = settingsProvider;
             _notificationsRepository = ebooksNotificationsRepository;
             _prowlarrEbookClient = prowlarrEbookClient;
             _bookOrbitEbookClient = bookOrbitEbookClient;
+            _progressWatcher = progressWatcher;
         }
 
         public EbookRequestingWorkflow CreateRequestingWorkflow(DiscordInteraction interaction, int categoryId)
@@ -44,7 +47,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                 GetEbookClient<IEbookSearcher>(settings),
                 GetEbookClient<IEbookRequester>(settings),
                 new DiscordEbookUserInterface(interaction),
-                _notificationsRepository);
+                _notificationsRepository,
+                _progressWatcher);
         }
 
         public EbookNotificationEngine CreateEbookNotificationEngine(DiscordClient client, ILogger logger)
@@ -60,6 +64,12 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                 throw new Exception($"Could not create ebook notifier of type \"{settings.NotificationMode}\"");
 
             return new EbookNotificationEngine(GetEbookClient<IEbookSearcher>(settings), notifier, logger, _notificationsRepository);
+        }
+
+        /// <summary>The progress reporter for the configured client, or null when it has none.</summary>
+        public IEbookProgressSource CreateProgressSource(DiscordSettings settings)
+        {
+            return GetEbookClient<IEbookProgressSource>(settings);
         }
 
         private T GetEbookClient<T>(DiscordSettings settings) where T : class

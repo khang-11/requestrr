@@ -1,0 +1,53 @@
+using System.Threading.Tasks;
+
+namespace Requestrr.WebApi.RequestrrBot.Ebooks
+{
+    /// <summary>Where a request has got to, as its client reports it.</summary>
+    public enum EbookProgressState
+    {
+        /// <summary>Accepted, nothing has been searched for yet.</summary>
+        Requested,
+
+        /// <summary>Looking for a release that is this book.</summary>
+        Searching,
+
+        /// <summary>Found one, fetching it. <see cref="EbookProgress.Percent"/> is the download.</summary>
+        Downloading,
+
+        /// <summary>Downloaded, filing it into the library.</summary>
+        Importing,
+
+        /// <summary>On the shelf.</summary>
+        Available,
+
+        /// <summary>Gave up. The request may still be retried by the client; say so, do not promise.</summary>
+        Failed,
+    }
+
+    public class EbookProgress
+    {
+        public EbookProgressState State { get; set; }
+
+        /// <summary>The book's title as the client has it, when it knows.</summary>
+        public string Title { get; set; }
+
+        /// <summary>0-100. Only meaningful while <see cref="State"/> is <c>Downloading</c>.</summary>
+        public int Percent { get; set; }
+
+        /// <summary>Extra wording for the message, e.g. "no release scored well enough".</summary>
+        public string Detail { get; set; }
+    }
+
+    /// <summary>
+    /// Clients that can say how a request is going, for the live message edits.
+    ///
+    /// Separate from <see cref="IEbookSearcher"/> because only a catalogue-backed
+    /// client (BookOrbit) knows: a release-based one (Prowlarr) hands a torrent over
+    /// and loses sight of it, and the slice then falls back to the arrival DM alone.
+    /// </summary>
+    public interface IEbookProgressSource
+    {
+        /// <summary>The state of the last request made for this normalised query, or null.</summary>
+        Task<EbookProgress> GetProgressAsync(string query);
+    }
+}

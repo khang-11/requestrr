@@ -53,15 +53,34 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                     .AddComponents(select));
         }
 
-        public async Task DisplayRequestSuccessAsync(Ebook ebook)
+        public async Task<EbookMessageRef> DisplayRequestSuccessAsync(Ebook ebook)
         {
             var successButton = new DiscordButtonComponent(ButtonStyle.Success, "0/1/0", "Requested", true);
 
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent($"📥 Requested **{LimitStringSize(ebook.Title, 120)}**. "
-                        + "It is being fetched now, and I'll DM you once it is in the library.")
+                    .WithContent($"📥 Requested **{LimitStringSize(ebook.Title, 120)}** — looking for a release "
+                        + "(this message keeps you posted).")
                     .AddComponents(successButton));
+
+            // Edit this same message as the request progresses, so the answer stays in
+            // one place instead of turning into a DM later. The button is dropped in
+            // the edits; a stale "Requested" pill next to live progress reads badly.
+            try
+            {
+                var message = await _interactionContext.GetOriginalResponseAsync();
+
+                return message == null
+                    ? null
+                    : new EbookMessageRef { ChannelId = message.ChannelId, MessageId = message.Id };
+            }
+            catch (Exception exception)
+            {
+                // An interaction response that cannot be read back just means no live
+                // progress; the arrival DM still fires.
+                System.Diagnostics.Debug.WriteLine($"could not read back the ebook response: {exception.Message}");
+                return null;
+            }
         }
 
         public async Task DisplayRequestFailedAsync(Ebook ebook)

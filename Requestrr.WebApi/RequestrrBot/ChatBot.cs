@@ -60,6 +60,7 @@ namespace Requestrr.WebApi.RequestrrBot
         private MusicWorkflowFactory _musicWorkflowFactory;
         private AudiobookWorkflowFactory _audiobookWorkflowFactory;
         private EbookWorkflowFactory _ebookWorkflowFactory;
+        private readonly EbookProgressWatcher _ebookProgressWatcher = new EbookProgressWatcher();
         private MovieNotificationsRepository _movieNotificationRepository = new MovieNotificationsRepository();
         private TvShowNotificationsRepository _tvShowNotificationRepository = new TvShowNotificationsRepository();
         private MusicNotificationsRepository _musicNotificationRepository = new MusicNotificationsRepository();
@@ -104,7 +105,7 @@ namespace Requestrr.WebApi.RequestrrBot
             _audiobookWorkflowFactory = new AudiobookWorkflowFactory(_discordSettingsProvider, _audiobookNotificationRepository, _audiobookRequestClient, _audiobookProgressWatcher);
             _prowlarrEbookClient = new ProwlarrEbookClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<ProwlarrEbookClient>>(), serviceProvider.Get<ProwlarrEbookSettingsProvider>());
             _bookOrbitEbookClient = new BookOrbitEbookClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<BookOrbitEbookClient>>(), serviceProvider.Get<BookOrbitEbookSettingsProvider>());
-            _ebookWorkflowFactory = new EbookWorkflowFactory(_discordSettingsProvider, _ebookNotificationRepository, _prowlarrEbookClient, _bookOrbitEbookClient);
+            _ebookWorkflowFactory = new EbookWorkflowFactory(_discordSettingsProvider, _ebookNotificationRepository, _prowlarrEbookClient, _bookOrbitEbookClient, _ebookProgressWatcher);
         }
 
         public async void Start()
@@ -455,6 +456,11 @@ namespace Requestrr.WebApi.RequestrrBot
                 }
 
                 _ebookNotificationEngine?.Start();
+
+                // live edits of the reply that asked for the book, when the client can
+                // report progress (BookOrbit can; a Prowlarr hand-off cannot)
+                if (_currentSettings.EbookDownloadClient != DownloadClient.Disabled)
+                    _ebookProgressWatcher.Start(_client, _ebookWorkflowFactory.CreateProgressSource(_currentSettings), _ebookNotificationRepository, _logger);
             }
             catch (System.Exception ex)
             {
@@ -565,7 +571,7 @@ namespace Requestrr.WebApi.RequestrrBot
                         if (e.Values != null && e.Values.Any())
                         {
                             await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                                .WithContent("📥 Sending the request to Prowlarr…"));
+                                .WithContent("📥 Sending the request to BookOrbit…"));
 
                             await CreateEbookRequestWorkFlow(e, categoryId).HandleSelectionAsync(e.Values.Single());
                         }
