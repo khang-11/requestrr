@@ -131,6 +131,22 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 continue;
                             }
 
+                            if (progress.State == EbookProgressState.NeedsAttention)
+                            {
+                                // Not a failure and not progress: nothing will happen
+                                // until somebody picks a release in BookOrbit. Stop
+                                // watching (the message would otherwise repeat forever)
+                                // and leave the pending notification alone — if they do
+                                // pick one, the arrival DM still fires.
+                                await message.ModifyAsync(
+                                    $"⚠️ **{Truncate(progress.Title, 120)}** — needs a release picked by hand"
+                                    + $"{Detail(progress)}. Open BookOrbit → Requests to choose one; "
+                                    + "I'll message you when it lands.");
+
+                                _watches.TryRemove(entry.Key, out _);
+                                continue;
+                            }
+
                             var state = progress.State == EbookProgressState.Downloading
                                 ? $"downloading {progress.Percent}%"
                                 : progress.State == EbookProgressState.Importing

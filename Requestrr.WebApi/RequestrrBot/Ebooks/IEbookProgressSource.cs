@@ -22,6 +22,14 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
         /// <summary>Gave up. The request may still be retried by the client; say so, do not promise.</summary>
         Failed,
+
+        /// <summary>
+        /// Still open, but nothing will happen without a person: BookOrbit found
+        /// releases and none scored well enough, or the request is waiting for
+        /// approval. The only way forward is the app, so the message has to say that
+        /// instead of pretending to search forever.
+        /// </summary>
+        NeedsAttention,
     }
 
     public class EbookProgress

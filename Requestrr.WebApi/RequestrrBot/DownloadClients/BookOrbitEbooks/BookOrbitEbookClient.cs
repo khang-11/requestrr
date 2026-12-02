@@ -437,7 +437,14 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                 case "pending":
                 case "approved":
                 case "searching":
-                    progress.State = EbookProgressState.Searching;
+                    // A hand-back and an approval queue both look like "open" in the
+                    // status; failureCode and statusReason are what tell them apart
+                    // from a request that is genuinely still searching.
+                    var handBack = (string)request["failureCode"];
+                    if (!string.IsNullOrWhiteSpace(handBack) || !string.IsNullOrWhiteSpace(progress.Detail))
+                        progress.State = EbookProgressState.NeedsAttention;
+                    else
+                        progress.State = EbookProgressState.Searching;
                     break;
                 default:
                     progress.State = EbookProgressState.Requested;
