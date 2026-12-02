@@ -1424,6 +1424,40 @@ namespace Requestrr.WebApi.RequestrrBot
 
 
         /// <summary>
+        /// Acknowledge a component interaction and put text on the message it came from.
+        ///
+        /// `InteractionResponseType.UpdateMessage` is the obvious call and Discord answers it
+        /// with 400 for a component on an *interaction response* message (which is what the
+        /// progress edits produce): the response is not the bot's to "update" that way. The
+        /// deferred update only acknowledges — type 6 — and the edit then goes through the
+        /// message itself, which works for both its own messages and its webhook ones.
+        /// </summary>
+        private async Task AcknowledgeAndEditAsync(ComponentInteractionCreateEventArgs e, string content)
+        {
+            try
+            {
+                await e.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "could not defer the component interaction");
+            }
+
+            await EditInteractionMessageAsync(e, content);
+        }
+
+        private async Task EditInteractionMessageAsync(ComponentInteractionCreateEventArgs e, string content)
+        {
+            if (e.Message != null)
+            {
+                await e.Message.ModifyAsync(content);
+                return;
+            }
+
+            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder().WithContent(content));
+        }
+
+        /// <summary>
         /// Answer a held import from Discord: file it anyway, or discard it and go back
         /// to picking a release. Both are BookOrbit moderation actions, which is why the
         /// bot's API key carries manage_book_requests.
@@ -1446,13 +1480,12 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (review == null || string.IsNullOrWhiteSpace(query))
             {
-                await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
-                    new DiscordInteractionResponseBuilder().WithContent("That review is no longer open — ask me again."));
+                await AcknowledgeAndEditAsync(e, "That review is no longer open — ask me again.");
                 return;
             }
 
-            await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
-                new DiscordInteractionResponseBuilder().WithContent(file ? "📥 Filing it…" : "🔄 Discarding it…"));
+            await e.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
+            await EditInteractionMessageAsync(e, file ? "📥 Filing it…" : "🔄 Discarding it…");
 
             var result = file
                 ? await review.FileHeldImportAsync(query)
@@ -1460,7 +1493,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (result == null || !result.Ok)
             {
-                await e.Message.ModifyAsync($"Could not do that ({result?.Detail ?? "no answer from BookOrbit"}). Ask me again.");
+                await EditInteractionMessageAsync(e, $"Could not do that ({result?.Detail ?? "no answer from BookOrbit"}). Ask me again.");
                 return;
             }
 
@@ -1470,7 +1503,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (file)
             {
-                await e.Message.ModifyAsync($"{mention}📚 **{result.Title ?? query}** is in the library — enjoy!");
+                await EditInteractionMessageAsync(e, $"{mention}📚 **{result.Title ?? query}** is in the library — enjoy!");
                 return;
             }
 
@@ -1480,7 +1513,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (releases == null || releases.Count == 0)
             {
-                await e.Message.ModifyAsync($"{mention}the held copy was discarded, and the source has no other release for it.");
+                await EditInteractionMessageAsync(e, $"{mention}the held copy was discarded, and the source has no other release for it.");
                 return;
             }
 
@@ -1489,9 +1522,12 @@ namespace Requestrr.WebApi.RequestrrBot
                 release.Id,
                 DescribeRelease(release))).ToList();
 
-            await e.Message.ModifyAsync(new DiscordMessageBuilder()
-                .WithContent($"{mention}🔄 Discarded. Pick another release:")
-                .AddComponents(new DiscordSelectComponent($"Ebg/{parts[1]}", "Pick a release", options)));
+            if (e.Message != null)
+            {
+                await e.Message.ModifyAsync(new DiscordMessageBuilder()
+                    .WithContent($"{mention}🔄 Discarded. Pick another release:")
+                    .AddComponents(new DiscordSelectComponent($"Ebg/{parts[1]}", "Pick a release", options)));
+            }
         }
 
         private static string DescribeRelease(Requestrr.WebApi.RequestrrBot.Ebooks.EbookRelease release)
@@ -1515,13 +1551,12 @@ namespace Requestrr.WebApi.RequestrrBot
             if (e.Values == null || !e.Values.Any())
             {
                 // a select that arrived without a choice: show it again rather than fail
-                await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
-                    new DiscordInteractionResponseBuilder().WithContent("Nothing was picked — run the search again."));
+                await AcknowledgeAndEditAsync(e, "Nothing was picked — run the search again.");
                 return;
             }
 
-            await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
-                new DiscordInteractionResponseBuilder().WithContent("📥 Starting the download…"));
+            await e.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate);
+            await EditInteractionMessageAsync(e, "📥 Starting the download…");
 
             IEbookReleasePicker picker;
             try
@@ -1539,7 +1574,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (picker == null)
             {
-                await e.Message.ModifyAsync("The ebook client is not ready yet (the bot is starting) — try again in a moment.");
+                await EditInteractionMessageAsync(e, "The ebook client is not ready yet (the bot is starting) — try again in a moment.");
                 return;
             }
 
@@ -1547,7 +1582,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (result == null || !result.Ok)
             {
-                await e.Message.ModifyAsync("Could not start that download — ask me to search again.");
+                await EditInteractionMessageAsync(e, "Could not start that download — ask me to search again.");
                 return;
             }
 
@@ -1557,7 +1592,7 @@ namespace Requestrr.WebApi.RequestrrBot
             // Edit the message itself, not the interaction's webhook: the webhook route is
             // only good while the interaction token is, and a slow grab can outlive a
             // retried one.
-            await e.Message.ModifyAsync($"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)");
+            await EditInteractionMessageAsync(e, $"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)");
 
             if (hasRequester)
                 _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, requester);
