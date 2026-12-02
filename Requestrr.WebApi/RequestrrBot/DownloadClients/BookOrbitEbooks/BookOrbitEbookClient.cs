@@ -4,10 +4,12 @@ using Requestrr.WebApi.RequestrrBot.Ebooks;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -161,7 +163,8 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             var payload = new JObject
             {
                 ["mediaKind"] = "ebook",
-                ["title"] = (string)candidate["title"] ?? ebook.Title,
+                // the cleaned title is what a source is searched with
+                ["title"] = CleanTitle((string)candidate["title"] ?? ebook.Title),
             };
 
             if (!string.IsNullOrWhiteSpace((string)candidate["subtitle"]))
@@ -171,7 +174,12 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             if (authors != null && authors.Any())
                 payload["authors"] = new JArray(authors);
 
-            foreach (var field in new[] { "isbn10", "isbn13", "seriesName", "language" })
+            // No `language`: BookOrbit treats it as a hard filter, and a metadata
+            // provider's idea of a book's language is not the edition the source
+            // carries — "Atomic Habits" came back as French, which then filtered out
+            // all 33 English releases Z-Library had. The source's own language setting
+            // (the zlib plugin's `languages`) is the filter that belongs here.
+            foreach (var field in new[] { "isbn10", "isbn13", "seriesName" })
             {
                 if (!string.IsNullOrWhiteSpace((string)candidate[field]))
                     payload[field] = (string)candidate[field];
@@ -324,7 +332,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             client.Timeout = Timeout.InfiniteTimeSpan;
 
             var resultsPerProvider = Math.Max(3, settings.MaxResults);
-            var path = $"api/v1/metadata-fetch/stream?title={Uri.EscapeDataString(query)}&mediaKind=ebook&resultsPerProvider={resultsPerProvider}";
+            var path = $"api/v1/metadata-fetch/stream?title={Uri.EscapeDataString(CleanTitle(query))}&mediaKind=ebook&resultsPerProvider={resultsPerProvider}";
 
             using var request = new HttpRequestMessage(HttpMethod.Get, BuildUri(settings, path));
             request.Headers.Accept.ParseAdd("text/event-stream");
@@ -589,6 +597,34 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             _candidates[ebook.Id] = (candidate, ebook.Query, available, DateTime.UtcNow);
 
             return ebook;
+        }
+
+        /// <summary>
+        /// A title as a search engine wants it: compatibility-decomposed and stripped of
+        /// combining marks.
+        ///
+        /// Metadata providers serve titles like "Mockingja\u0334y" (a combining tilde on
+        /// the a); Z-Library indexes "Mockingjay", so the literal title finds nothing at
+        /// all — zero releases, no picker, no way forward. The same pass turns "é" into
+        /// "e", which costs nothing on a source that ignores accents anyway.
+        /// </summary>
+        private static string CleanTitle(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return value;
+
+            var decomposed = value.Normalize(NormalizationForm.FormKD);
+            var builder = new StringBuilder(decomposed.Length);
+
+            foreach (var character in decomposed)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+                    continue;
+
+                builder.Append(character);
+            }
+
+            return Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
         }
 
         /// <summary>One entry per work: the same book, as several providers list it.</summary>
