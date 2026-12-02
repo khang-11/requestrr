@@ -14,6 +14,10 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     /// fetched, and finishes by mentioning the requester — instead of leaving the
     /// reply frozen on "requested" and sending a DM minutes later.
     ///
+    /// Every edit opens with the requester's mention, so the message always says who
+    /// asked for the book (Discord does not notify on an edit — the mention is the
+    /// attribution, not a ping; the arrival DM remains the one thing that does notify).
+    ///
     /// Same shape as <c>AudiobookProgressWatcher</c>: a dictionary of messages, a
     /// background loop, edits in place. The differences are the shorter interval (a
     /// Z-Library download is tens of seconds, not a torrent) and the fact that the
@@ -128,7 +132,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                             if (progress.State == EbookProgressState.Failed)
                             {
                                 await message.ModifyAsync(
-                                    $"**{Truncate(progress.Title, 120)}** — the request failed{Detail(progress)}. "
+                                    $"<@{watch.UserId}> **{Truncate(progress.Title, 120)}** — the request failed{Detail(progress)}. "
                                     + "Ask me again and I will look for another release.");
 
                                 _watches.TryRemove(entry.Key, out _);
@@ -161,7 +165,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                         options);
 
                                     await message.ModifyAsync(new DiscordMessageBuilder()
-                                        .WithContent($"⚠️ **{Truncate(progress.Title, 120)}** — nothing scored high "
+                                        .WithContent($"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — nothing scored high "
                                             + "enough to grab automatically. Pick the release you want:")
                                         .AddComponents(select));
 
@@ -170,7 +174,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 }
 
                                 await message.ModifyAsync(
-                                    $"⚠️ **{Truncate(progress.Title, 120)}** — needs a release picked by hand"
+                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — needs a release picked by hand"
                                     + $"{Detail(progress)}. Open BookOrbit → Requests to choose one; "
                                     + "I'll message you when it lands.");
 
@@ -185,7 +189,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     : "looking for a release";
 
                             await message.ModifyAsync(
-                                $"📥 **{Truncate(progress.Title, 120)}** — {state} (updates every 15s)");
+                                $"<@{watch.UserId}> 📥 **{Truncate(progress.Title, 120)}** — {state} (updates every 15s)");
                         }
                         catch (Exception ex)
                         {

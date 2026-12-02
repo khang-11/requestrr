@@ -1446,8 +1446,12 @@ namespace Requestrr.WebApi.RequestrrBot
                 return;
             }
 
+            var mention = ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var requester)
+                ? $"<@{requester}> "
+                : string.Empty;
+
             await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                .WithContent($"📥 **{result.Title}** — downloading (this message keeps you posted)"));
+                .WithContent($"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)"));
 
             if (ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var userId))
                 _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, userId);
