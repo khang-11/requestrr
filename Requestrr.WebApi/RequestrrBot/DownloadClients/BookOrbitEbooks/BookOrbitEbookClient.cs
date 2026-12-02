@@ -1,0 +1,450 @@
+using Microsoft.Extensions.Logging;
+using Newtonsoft.Json.Linq;
+using Requestrr.WebApi.RequestrrBot.Ebooks;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
+{
+    /// <summary>
+    /// Ebooks, backed by BookOrbit (https://github.com/bookorbit/bookorbit).
+    ///
+    ///   search   : GET  /api/v1/metadata-fetch/stream?title=…&amp;mediaKind=ebook
+    ///              (Server-Sent Events: one candidate metadata record per event)
+    ///   library  : GET  /api/v1/search?q=…            (is it on the shelf already?)
+    ///   request  : POST /api/v1/book-requests         (BookOrbit searches its sources —
+    ///              the Z-Library plugin among them — and grabs the best release)
+    ///
+    /// Why BookOrbit and not Prowlarr: Z-Library serves files directly, so it cannot
+    /// be a Prowlarr indexer, and BookOrbit is what hosts it. The bot therefore asks a
+    /// *catalogue-backed* request service instead of picking a release itself: the
+    /// candidates the user chooses from are books (title, author, year — from the
+    /// metadata providers), and BookOrbit decides which release is that book. That
+    /// also means the arrival promise is answered by the library, not by a torrent
+    /// finishing: `GET /api/v1/search` finds the book once BookOrbit has imported it.
+    ///
+    /// Auth is an API key (bok_…, header `X-Api-Key`) minted by the bookorbit-init
+    /// Job with exactly `book_request_access` and `book_request_auto_approve`: the
+    /// second one is what makes a request go straight to searching instead of
+    /// waiting for somebody to approve it in the app.
+    /// </summary>
+    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester
+    {
+        /// <summary>How long a picker selection can be redeemed for.</summary>
+        private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
+
+        /// <summary>Discord caps a select-option value at 100 characters; ours are digests.</summary>
+        private const int CandidateIdLength = 12;
+
+        /// <summary>
+        /// How long to listen to the search stream. Providers answer in a second or
+        /// two and the stream stays open until the slowest one gives up; there is no
+        /// "done" event to wait for, so this is a cap on the *user's* wait.
+        /// </summary>
+        private static readonly TimeSpan SearchStreamTimeout = TimeSpan.FromSeconds(20);
+
+        private readonly IHttpClientFactory _httpClientFactory;
+        private readonly ILogger<BookOrbitEbookClient> _logger;
+        private readonly BookOrbitEbookSettingsProvider _settingsProvider;
+
+        /// <summary>picker id -> the candidate it stands for, and the query it answered.</summary>
+        private readonly ConcurrentDictionary<string, (JObject Candidate, string Query, bool Available, DateTime CachedAt)> _candidates =
+            new ConcurrentDictionary<string, (JObject, string, bool, DateTime)>();
+
+        public BookOrbitEbookClient(
+            IHttpClientFactory httpClientFactory,
+            ILogger<BookOrbitEbookClient> logger,
+            BookOrbitEbookSettingsProvider settingsProvider)
+        {
+            _httpClientFactory = httpClientFactory;
+            _logger = logger;
+            _settingsProvider = settingsProvider;
+        }
+
+        public async Task<IReadOnlyList<Ebook>> SearchEbooksAsync(EbookRequest request, string query)
+        {
+            var settings = _settingsProvider.Provider();
+            if (settings == null || string.IsNullOrWhiteSpace(settings.Hostname))
+            {
+                _logger.LogWarning("BookOrbit is the configured ebook client but has no hostname; see DownloadClients.BookOrbitEbooks.");
+                return new List<Ebook>();
+            }
+
+            var normalized = Ebook.NormalizeQuery(query);
+
+            var inLibrary = await SearchLibraryAsync(new[] { normalized }, CancellationToken.None);
+            var candidates = await SearchCandidatesAsync(settings, query, CancellationToken.None);
+
+            if (!candidates.Any())
+                return new List<Ebook>();
+
+            // The metadata providers all return the same book: collapse to one entry
+            // per work, preferring the copy that carries an ISBN (it matches best).
+            var chosen = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+
+            foreach (var candidate in candidates)
+            {
+                var key = WorkKey(candidate);
+                if (string.IsNullOrWhiteSpace(key))
+                    continue;
+
+                if (!chosen.TryGetValue(key, out var existing))
+                {
+                    chosen[key] = candidate;
+                    order.Add(key);
+                }
+                else if (string.IsNullOrWhiteSpace((string)existing["isbn13"]) && !string.IsNullOrWhiteSpace((string)candidate["isbn13"]))
+                {
+                    chosen[key] = candidate;
+                }
+            }
+
+            var available = inLibrary.ContainsKey(normalized);
+
+            return order
+                .Select(key => ToEbook(chosen[key], query, available))
+                .Where(ebook => ebook != null)
+                .Take(settings.MaxResults)
+                .ToList();
+        }
+
+        public async Task<Ebook> GetEbookAsync(EbookRequest request, string id)
+        {
+            PruneCache();
+
+            if (!_candidates.TryGetValue(id ?? string.Empty, out var cached))
+                return null;
+
+            return ToEbook(cached.Candidate, cached.Query, cached.Available);
+        }
+
+        public async Task<bool> RequestEbookAsync(EbookRequest request, Ebook ebook)
+        {
+            var settings = _settingsProvider.Provider();
+            if (settings == null)
+                return false;
+
+            PruneCache();
+
+            if (ebook == null || !_candidates.TryGetValue(ebook.Id, out var cached))
+            {
+                _logger.LogWarning($"Book {ebook?.Title} is no longer in the candidate cache; ask for a new search.");
+                return false;
+            }
+
+            var candidate = cached.Candidate;
+
+            var payload = new JObject
+            {
+                ["mediaKind"] = "ebook",
+                ["title"] = (string)candidate["title"] ?? ebook.Title,
+            };
+
+            if (!string.IsNullOrWhiteSpace((string)candidate["subtitle"]))
+                payload["subtitle"] = (string)candidate["subtitle"];
+
+            var authors = candidate["authors"] as JArray;
+            if (authors != null && authors.Any())
+                payload["authors"] = new JArray(authors);
+
+            foreach (var field in new[] { "isbn10", "isbn13", "seriesName", "language" })
+            {
+                if (!string.IsNullOrWhiteSpace((string)candidate[field]))
+                    payload[field] = (string)candidate[field];
+            }
+
+            if (candidate["publishedYear"]?.Type == JTokenType.Integer)
+                payload["publishedYear"] = (int)candidate["publishedYear"];
+
+            if (!string.IsNullOrWhiteSpace((string)candidate["coverUrl"]))
+                payload["coverUrl"] = (string)candidate["coverUrl"];
+
+            // Which provider record this book is: BookOrbit keeps it so a later
+            // duplicate request is recognised as the same work.
+            if (!string.IsNullOrWhiteSpace((string)candidate["provider"]))
+                payload["providerKey"] = (string)candidate["provider"];
+            if (!string.IsNullOrWhiteSpace((string)candidate["providerId"]))
+                payload["providerId"] = (string)candidate["providerId"];
+
+            if (settings.LibraryId > 0)
+                payload["targetLibraryId"] = settings.LibraryId;
+
+            using var client = CreateClient(settings);
+            using var content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(BuildUri(settings, "api/v1/book-requests"), content);
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit refused the request for {ebook.Title}: {(int)response.StatusCode} {body}");
+                return false;
+            }
+
+            var requestId = JObject.Parse(body)["request"]?["id"];
+            _logger.LogInformation($"BookOrbit is fetching {ebook.Title} for user {request?.User?.Username} (request {requestId})");
+
+            return true;
+        }
+
+        /// <summary>
+        /// Which of these queries the library already answers, mapped to the title it
+        /// found. Used before a request ("already on the shelf") and by the
+        /// notification engine, once a minute per pending query.
+        /// </summary>
+        public async Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token)
+        {
+            var found = new Dictionary<string, string>();
+
+            if (queries == null || !queries.Any())
+                return found;
+
+            var settings = _settingsProvider.Provider();
+            if (settings == null || string.IsNullOrWhiteSpace(settings.Hostname))
+                return found;
+
+            using var client = CreateClient(settings);
+
+            foreach (var query in queries.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                if (token.IsCancellationRequested)
+                    return found;
+
+                try
+                {
+                    var title = await SearchLibraryAsync(client, settings, query, token);
+
+                    if (!string.IsNullOrWhiteSpace(title))
+                        found[query] = title;
+                }
+                catch (Exception exception)
+                {
+                    // A broken library look-up must never kill the notification loop
+                    // or the search: the next tick tries again.
+                    _logger.LogWarning(exception, $"BookOrbit library look-up failed for \"{query}\": {exception.Message}");
+                }
+            }
+
+            return found;
+        }
+
+        private async Task<string> SearchLibraryAsync(HttpClient client, BookOrbitEbookSettings settings, string query, CancellationToken token)
+        {
+            // /search needs at least two characters; anything shorter cannot match a
+            // title anyway.
+            if (query.Length < 2)
+                return null;
+
+            var path = $"api/v1/search?q={Uri.EscapeDataString(query)}&limit=5";
+
+            using var response = await client.GetAsync(BuildUri(settings, path), token);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit search answered {(int)response.StatusCode} for \"{query}\"");
+                return null;
+            }
+
+            var body = JObject.Parse(await response.Content.ReadAsStringAsync());
+            var books = body["books"]?["items"] as JArray;
+
+            if (books == null)
+                return null;
+
+            foreach (var hit in books)
+            {
+                // a hit is { item: <book card>, matchedField, matchedText }
+                var title = (string)(hit["item"]?["title"]);
+
+                if (!string.IsNullOrWhiteSpace(title) && TitleMatchesQuery(title, query))
+                    return title;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Every word the user asked for has to appear in the library title. BookOrbit
+        /// stores the title the metadata providers gave it — "The Hunger Games (Hunger
+        /// Games, #1)" — so an exact comparison would never fire, while a subset check
+        /// still rejects a different book.
+        /// </summary>
+        private static bool TitleMatchesQuery(string title, string query)
+        {
+            var titleTokens = Ebook.NormalizeQuery(title).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var queryTokens = Ebook.NormalizeQuery(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            if (!queryTokens.Any())
+                return false;
+
+            var titleSet = new HashSet<string>(titleTokens, StringComparer.OrdinalIgnoreCase);
+
+            return queryTokens.All(token => titleSet.Contains(token) || titleTokens.Any(x => x.Length > 3 && x.Contains(token, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>
+        /// Reads the metadata search stream into a list of candidates. The endpoint is
+        /// Server-Sent Events and stays open while providers answer, so the read stops
+        /// at the first of: the server closing the stream, the query timeout, or a
+        /// caller cancellation.
+        /// </summary>
+        private async Task<List<JObject>> SearchCandidatesAsync(BookOrbitEbookSettings settings, string query, CancellationToken token)
+        {
+            var candidates = new List<JObject>();
+
+            using var client = CreateClient(settings);
+            // The stream is long-lived by design, so the client timeout cannot govern
+            // it; the linked token below does.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+
+            var resultsPerProvider = Math.Max(3, settings.MaxResults);
+            var path = $"api/v1/metadata-fetch/stream?title={Uri.EscapeDataString(query)}&mediaKind=ebook&resultsPerProvider={resultsPerProvider}";
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, BuildUri(settings, path));
+            request.Headers.Accept.ParseAdd("text/event-stream");
+
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit metadata search for \"{query}\" failed: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+                return candidates;
+            }
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(SearchStreamTimeout);
+
+            try
+            {
+                using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+                using var reader = new StreamReader(stream);
+
+                while (!timeout.IsCancellationRequested)
+                {
+                    var line = await reader.ReadLineAsync(timeout.Token);
+
+                    if (line == null)
+                        break;
+
+                    // SSE frames: `event: …` / `id: …` / `data: {json}`; only the data
+                    // lines carry candidates (provider-status events are named).
+                    if (!line.StartsWith("data:", StringComparison.Ordinal))
+                        continue;
+
+                    var json = line.Substring("data:".Length).Trim();
+
+                    if (json.Length == 0)
+                        continue;
+
+                    try
+                    {
+                        candidates.Add(JObject.Parse(json));
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogDebug($"Skipping an unreadable search event: {exception.Message}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                // The timeout: whatever the providers answered in time is the search.
+            }
+
+            _logger.LogInformation($"BookOrbit metadata search for \"{query}\" returned {candidates.Count} candidate(s)");
+
+            return candidates;
+        }
+
+        private Ebook ToEbook(JObject candidate, string query, bool available)
+        {
+            var title = (string)candidate["displayTitle"];
+
+            if (string.IsNullOrWhiteSpace(title))
+                title = (string)candidate["title"];
+
+            if (string.IsNullOrWhiteSpace(title))
+                return null;
+
+            var provider = (string)candidate["provider"] ?? string.Empty;
+            var providerId = (string)candidate["providerId"] ?? string.Empty;
+
+            var ebook = new Ebook
+            {
+                Id = ShortId($"{provider}:{providerId}"),
+                Title = title.Trim(),
+                Authors = string.Join(", ", (candidate["authors"] as JArray ?? new JArray()).Take(3)),
+                Indexer = provider,
+                Published = candidate["publishedYear"]?.ToString(),
+                Query = Ebook.NormalizeQuery(query),
+                Available = available,
+            };
+
+            _candidates[ebook.Id] = (candidate, ebook.Query, available, DateTime.UtcNow);
+
+            return ebook;
+        }
+
+        /// <summary>One entry per work: the same book, as several providers list it.</summary>
+        private static string WorkKey(JObject candidate)
+        {
+            var title = Ebook.NormalizeQuery((string)candidate["title"] ?? (string)candidate["displayTitle"] ?? string.Empty);
+
+            if (string.IsNullOrWhiteSpace(title))
+                return null;
+
+            var author = Ebook.NormalizeQuery(((string)(candidate["authors"] as JArray)?.FirstOrDefault()) ?? string.Empty)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault() ?? string.Empty;
+
+            return $"{title}|{author}";
+        }
+
+        private void PruneCache()
+        {
+            var cutoff = DateTime.UtcNow - CandidateCacheLifetime;
+
+            foreach (var entry in _candidates.Where(x => x.Value.CachedAt < cutoff).ToList())
+                _candidates.TryRemove(entry.Key, out _);
+
+            // A long-running bot should not accumulate searches nobody finished.
+            if (_candidates.Count > 200)
+            {
+                foreach (var entry in _candidates.OrderBy(x => x.Value.CachedAt).Take(_candidates.Count - 200).ToList())
+                    _candidates.TryRemove(entry.Key, out _);
+            }
+        }
+
+        /// <summary>Stable 12-character digest of a provider record (picker value).</summary>
+        private static string ShortId(string value)
+        {
+            using var sha1 = System.Security.Cryptography.SHA1.Create();
+            var hash = sha1.ComputeHash(Encoding.UTF8.GetBytes(value ?? string.Empty));
+
+            return Convert.ToHexString(hash).Substring(0, CandidateIdLength).ToLowerInvariant();
+        }
+
+        private HttpClient CreateClient(BookOrbitEbookSettings settings)
+        {
+            var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.Add("X-Api-Key", settings.ApiKey ?? string.Empty);
+
+            return client;
+        }
+
+        private static Uri BuildUri(BookOrbitEbookSettings settings, string path)
+        {
+            var scheme = settings.UseSSL ? "https" : "http";
+            var prefix = string.IsNullOrWhiteSpace(settings.BaseUrl) || settings.BaseUrl == "/" ? string.Empty : $"/{settings.BaseUrl.Trim('/')}";
+
+            return new Uri($"{scheme}://{settings.Hostname}:{settings.Port}{prefix}/{path}");
+        }
+    }
+}

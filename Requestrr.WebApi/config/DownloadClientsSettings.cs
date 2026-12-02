@@ -1,4 +1,5 @@
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Ombi;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
@@ -20,5 +21,7 @@ namespace Requestrr.WebApi.config
         public AudiobookRequestSettings AudioBookRequest { get; set; }
 
         public ProwlarrEbookSettings ProwlarrEbooks { get; set; }
+
+        public BookOrbitEbookSettings BookOrbitEbooks { get; set; }
     }
 }

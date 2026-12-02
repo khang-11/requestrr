@@ -5,6 +5,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Lidarr;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.Overseerr;
@@ -407,6 +408,29 @@ namespace Requestrr.WebApi
                 ((JObject)settingsJson["DownloadClients"]).Add("ProwlarrEbooks", JToken.FromObject(prowlarrEbookSettings));
                 ((JObject)settingsJson).Add("Ebooks", JToken.FromObject(ebooksClient));
                 ((JObject)settingsJson.ChatClients.Discord).Add("EbookRoles", JToken.FromObject(new List<string>()));
+                File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
+            }
+
+            if (settingsJson.Version.ToString().Equals("2.1.6", StringComparison.InvariantCultureIgnoreCase))
+            {
+                settingsJson.Version = "2.1.7";
+
+                // BookOrbit: a catalogue-backed ebook client. Its API key is minted by
+                // the bookorbit-init Job, so a fresh install starts with an empty one.
+                var bookOrbitEbookSettings = new BookOrbitEbookSettings
+                {
+                    Hostname = string.Empty,
+                    Port = 3000,
+                    BaseUrl = string.Empty,
+                    ApiKey = string.Empty,
+                    UseSSL = false,
+                    MaxResults = 5,
+                    LibraryId = 0,
+                };
+
+                if (((JObject)settingsJson["DownloadClients"])["BookOrbitEbooks"] == null)
+                    ((JObject)settingsJson["DownloadClients"]).Add("BookOrbitEbooks", JToken.FromObject(bookOrbitEbookSettings));
+
                 File.WriteAllText(settingsFilePath, JsonConvert.SerializeObject(settingsJson));
             }
         }

@@ -9,13 +9,17 @@ using System.Threading.Tasks;
 namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
 {
     /// <summary>
-    /// Ebook UX: one message edited in place, a select menu of releases, then the
-    /// grab result. Fewer screens than the audiobook slice on purpose — there is no
-    /// catalogue, no availability state and no download progress to show, and the
-    /// only follow-up is the "it's in the library" ping.
+    /// Ebook UX: one message edited in place, a select menu of books, then the
+    /// request result. Fewer screens than the audiobook slice on purpose — the only
+    /// follow-up is the "it's in the library" ping.
+    ///
+    /// What the options show depends on the client behind it: a release-based one
+    /// (Prowlarr) has seeders and a size, a catalogue-backed one (BookOrbit) has the
+    /// author, the year and the metadata provider it came from. The description
+    /// therefore only shows the figures a client actually filled in.
     ///
     /// Component id (ChatBot routes on the lowercased prefix):
-    ///   EbS/{userId}/{categoryId}   select menu; each value is a Prowlarr release guid
+    ///   EbS/{userId}/{categoryId}   select menu; each value is a cached result id
     /// </summary>
     public class DiscordEbookUserInterface : IEbookUserInterface
     {
@@ -45,7 +49,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
 
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent($"**{ebooks.Count} release(s)** for \"{query}\" — seeders/leechers · size · indexer:")
+                    .WithContent($"**{ebooks.Count} result(s)** for \"{query}\" — {GetResultHint(ebooks)}:")
                     .AddComponents(select));
         }
 
@@ -55,8 +59,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
 
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent($"📥 Downloading **{LimitStringSize(ebook.Title, 120)}** ({ebook.Seeders} seeders). "
-                        + "It is imported into Calibre-Web when the download finishes, and I'll DM you once it is in the library.")
+                    .WithContent($"📥 Requested **{LimitStringSize(ebook.Title, 120)}**. "
+                        + "It is being fetched now, and I'll DM you once it is in the library.")
                     .AddComponents(successButton));
         }
 
@@ -64,7 +68,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         {
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent($"Could not grab **{LimitStringSize(ebook.Title, 120)}** — Prowlarr refused it. Try a new search."));
+                    .WithContent($"Could not request **{LimitStringSize(ebook.Title, 120)}** — the ebook service refused it. Try a new search."));
         }
 
         public async Task WarnAlreadyAvailableAsync(Ebook ebook)
@@ -81,8 +85,8 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         {
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder()
-                    .WithContent($"No ebook releases found for **{LimitStringSize(query, 90)}**.\n"
-                        + "Prowlarr only searches the indexers it has configured — if the book is missing, an ebook indexer may be needed."));
+                    .WithContent($"No ebook found for **{LimitStringSize(query, 90)}**.\n"
+                        + "Try the title without a subtitle or series, or the author's name as well."));
         }
 
         public async Task WarnNoResultSelectedAsync()
@@ -93,12 +97,39 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
 
         private static string GetOptionDescription(Ebook ebook)
         {
-            var description = $"{ebook.Seeders}S/{ebook.Leechers}L · {ebook.SizeMiB:0} MiB · {ebook.Indexer}";
+            var parts = new List<string>();
+
+            // A catalogue result has an author and a year; a release has its swarm.
+            if (!string.IsNullOrWhiteSpace(ebook.Authors))
+                parts.Add(LimitStringSize(ebook.Authors, 45));
+
+            if (!string.IsNullOrWhiteSpace(ebook.Year) && ebook.Year != "?")
+                parts.Add(ebook.Year);
+
+            if (ebook.Seeders > 0)
+                parts.Add($"{ebook.Seeders}S/{ebook.Leechers}L");
+
+            if (ebook.SizeMiB >= 1)
+                parts.Add($"{ebook.SizeMiB:0} MiB");
+
+            if (!string.IsNullOrWhiteSpace(ebook.Indexer))
+                parts.Add(ebook.Indexer);
 
             if (ebook.Available)
-                description += " · already in library";
+                parts.Add("already in library");
 
-            return LimitStringSize(description);
+            return LimitStringSize(string.Join(" · ", parts));
+        }
+
+        /// <summary>The header hint: what the numbers after each title mean for this client.</summary>
+        private static string GetResultHint(IReadOnlyList<Ebook> ebooks)
+        {
+            var eb = ebooks.FirstOrDefault();
+
+            if (eb != null && !string.IsNullOrWhiteSpace(eb.Authors))
+                return "author · year · source";
+
+            return "seeders/leechers · size · indexer";
         }
 
         private static string LimitStringSize(string value, int max = 95)

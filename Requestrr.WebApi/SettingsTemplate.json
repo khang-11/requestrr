@@ -141,6 +141,15 @@
       "MonitorNewRequests": true,
       "UseSSL": false,
       "Version": "4"
+    },
+    "BookOrbitEbooks": {
+      "Hostname": "",
+      "Port": 3000,
+      "ApiKey": "",
+      "BaseUrl": "",
+      "UseSSL": false,
+      "MaxResults": 5,
+      "LibraryId": 0
     }
   },
   "BotClient": {
@@ -165,5 +174,5 @@
   "Port": 4545,
   "BaseUrl": "",
   "DisableAuthentication": false,
-  "Version": "2.1.5"
+  "Version": "2.1.7"
 }

@@ -3,10 +3,9 @@ using System;
 namespace Requestrr.WebApi.RequestrrBot.Ebooks
 {
     /// <summary>
-    /// One ebook release, as Prowlarr reports it. Unlike the audiobook slice there
-    /// is no catalogue behind it: for ebooks Prowlarr *is* the search (it fans out
-    /// to whatever book indexers are configured), so a search result is a release
-    /// and the picker is a release picker.
+    /// One search result. With a release-based client (Prowlarr) this is a release;
+    /// with a catalogue-backed one (BookOrbit) it is a *book* — the picker then
+    /// chooses a work, and the client decides which release is that work.
     /// </summary>
     public class Ebook
     {
@@ -14,6 +13,11 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         public string Id { get; set; }
 
         public string Title { get; set; }
+
+        /// <summary>The book's author(s), for the candidates a catalogue-backed client returns.</summary>
+        public string Authors { get; set; }
+
+        /// <summary>Where the record came from: an indexer name, or a metadata provider key.</summary>
         public string Indexer { get; set; }
         public long SizeBytes { get; set; }
         public int Seeders { get; set; }

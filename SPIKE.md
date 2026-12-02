@@ -50,6 +50,55 @@ Modified (15 files, +336 −10):
 | `NotificationsFile.cs`, `NotificationsTemplate.json` | `Audiobooks` array + writers |
 | `RequestrrBot/Locale/Language.cs`, `LanguageExtensions.cs`, `locales/english.json` | 17 strings + token |
 
+## Ebook slice, second pass: BookOrbit instead of Prowlarr
+
+Z-Library serves files directly, so it cannot be a Prowlarr indexer
+(Torznab/Newznab only). BookOrbit hosts it as a plugin, so the ebook slice talks
+to **BookOrbit** and Prowlarr keeps only torrent indexers:
+
+```
+/request ebook neuromancer
+   → BookOrbit GET /api/v1/search?q=…            (already on the shelf?)
+   → BookOrbit GET /api/v1/metadata-fetch/stream?title=…&mediaKind=ebook
+        (SSE: one candidate metadata record per event, from every provider)
+   → select menu of *books* (author · year · provider), one entry per work
+   → BookOrbit POST /api/v1/book-requests        (BookOrbit searches its sources —
+        the Z-Library plugin among them — and grabs the best-scoring release)
+   → "Requested … I'll DM you once it is in the library"
+
+   every 60 s: BookOrbit GET /api/v1/search?q=… per pending query → DM
+```
+
+Differences from the Prowlarr client that shaped the code:
+
+* **A result is a book, not a release.** The candidates come from metadata
+  providers, so the picker shows author/year/source instead of seeders/size, and
+  the work is deduped by title+first-author (13 stream events for "The Martian"
+  collapse to 5 works).
+* **The arrival check is the library**, exactly as before (a title-token match
+  against `/api/v1/search`), because the promise is "in your library" rather
+  than "a torrent finished". `data.books.items[]` are `{ item, matchedField,
+  matchedText }` hits, not book cards.
+* **The stream is Server-Sent Events and never says "done"** — it stays open
+  while the slowest provider answers, so the client reads for at most 20 s with
+  `HttpCompletionOption.ResponseHeadersRead` and `Timeout.InfiniteTimeSpan`
+  (the client timeout cannot govern a long-lived response).
+* **Auth is an API key** (`X-Api-Key: bok_…`) minted by the homelab's
+  `bookorbit-init` Job with `book_request_access` + `book_request_auto_approve`:
+  the second one is what turns a submitted request straight into a search
+  instead of a moderation queue.
+
+Settings: `DownloadClients.BookOrbitEbooks` (`Hostname`, `Port`, `ApiKey`,
+`BaseUrl`, `UseSSL`, `MaxResults`, `LibraryId` — 0 lets BookOrbit use its own
+default destination) and `Ebooks.Client = "BookOrbitEbooks"`. The settings-file
+upgrade is 2.1.6 → 2.1.7, and the Prowlarr ebook client stays in the tree: a
+deployment that has not migrated keeps working.
+
+Verified against BookOrbit 3.11.0 on the homelab (2026-12-02): search for
+"Neuromancer" → 5 works; request → BookOrbit grabbed, verified and imported
+`/books/William Gibson/Sprawl/01. Neuromancer (2020)/` and the request reached
+`available` in about 40 s; the library look-up then found it by title.
+
 ## Verified
 
 - `dotnet build` clean (net10.0 SDK, via `nix shell nixpkgs#dotnet-sdk_10`).

@@ -30,6 +30,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using Microsoft.AspNetCore.Http.Features;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.Ebooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
@@ -113,6 +114,7 @@ namespace Requestrr.WebApi
             services.AddSingleton<AudiobookRequestSettingsProvider>();
             services.AddSingleton<AudiobooksSettingsProvider>();
             services.AddSingleton<ProwlarrEbookSettingsProvider>();
+            services.AddSingleton<BookOrbitEbookSettingsProvider>();
             services.AddSingleton<EbooksSettingsProvider>();
             services.AddSingleton<RequestrrBot.ChatBot>();
         }

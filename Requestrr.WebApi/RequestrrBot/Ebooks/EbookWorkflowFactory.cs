@@ -3,6 +3,7 @@ using DSharpPlus.Entities;
 using Microsoft.Extensions.Logging;
 using Requestrr.WebApi.RequestrrBot.ChatClients.Discord;
 using Requestrr.WebApi.RequestrrBot.DownloadClients;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.Notifications;
 using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
@@ -17,15 +18,18 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private readonly DiscordSettingsProvider _settingsProvider;
         private readonly EbooksNotificationsRepository _notificationsRepository;
         private readonly ProwlarrEbookClient _prowlarrEbookClient;
+        private readonly BookOrbitEbookClient _bookOrbitEbookClient;
 
         public EbookWorkflowFactory(
             DiscordSettingsProvider settingsProvider,
             EbooksNotificationsRepository ebooksNotificationsRepository,
-            ProwlarrEbookClient prowlarrEbookClient)
+            ProwlarrEbookClient prowlarrEbookClient,
+            BookOrbitEbookClient bookOrbitEbookClient)
         {
             _settingsProvider = settingsProvider;
             _notificationsRepository = ebooksNotificationsRepository;
             _prowlarrEbookClient = prowlarrEbookClient;
+            _bookOrbitEbookClient = bookOrbitEbookClient;
         }
 
         public EbookRequestingWorkflow CreateRequestingWorkflow(DiscordInteraction interaction, int categoryId)
@@ -62,6 +66,9 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         {
             if (settings.EbookDownloadClient == DownloadClient.ProwlarrEbooks)
                 return _prowlarrEbookClient as T;
+
+            if (settings.EbookDownloadClient == DownloadClient.BookOrbitEbooks)
+                return _bookOrbitEbookClient as T;
 
             throw new Exception($"Invalid configured ebook download client {settings.EbookDownloadClient}");
         }

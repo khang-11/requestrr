@@ -33,6 +33,7 @@ using Requestrr.WebApi.RequestrrBot.TvShows;
 using Requestrr.WebApi.RequestrrBot.Approvals;
 using Requestrr.WebApi.RequestrrBot.Audiobooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.AudioBookRequest;
+using Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks;
 using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.Ebooks;
 using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
@@ -72,6 +73,7 @@ namespace Requestrr.WebApi.RequestrrBot
         private LidarrClient _lidarrDownloadClient;
         private AudiobookRequestClient _audiobookRequestClient;
         private ProwlarrEbookClient _prowlarrEbookClient;
+        private BookOrbitEbookClient _bookOrbitEbookClient;
         private SlashCommandsExtension _slashCommands = null;
         private HashSet<ulong> _currentGuilds = new HashSet<ulong>();
         private Language _previousLanguage = Language.Current;
@@ -101,7 +103,8 @@ namespace Requestrr.WebApi.RequestrrBot
             _audiobookRequestClient = new AudiobookRequestClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<AudiobookRequestClient>>(), serviceProvider.Get<AudiobookRequestSettingsProvider>());
             _audiobookWorkflowFactory = new AudiobookWorkflowFactory(_discordSettingsProvider, _audiobookNotificationRepository, _audiobookRequestClient, _audiobookProgressWatcher);
             _prowlarrEbookClient = new ProwlarrEbookClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<ProwlarrEbookClient>>(), serviceProvider.Get<ProwlarrEbookSettingsProvider>());
-            _ebookWorkflowFactory = new EbookWorkflowFactory(_discordSettingsProvider, _ebookNotificationRepository, _prowlarrEbookClient);
+            _bookOrbitEbookClient = new BookOrbitEbookClient(serviceProvider.Get<IHttpClientFactory>(), serviceProvider.Get<ILogger<BookOrbitEbookClient>>(), serviceProvider.Get<BookOrbitEbookSettingsProvider>());
+            _ebookWorkflowFactory = new EbookWorkflowFactory(_discordSettingsProvider, _ebookNotificationRepository, _prowlarrEbookClient, _bookOrbitEbookClient);
         }
 
         public async void Start()
