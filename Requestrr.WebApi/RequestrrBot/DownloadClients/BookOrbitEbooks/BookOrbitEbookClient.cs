@@ -441,6 +441,14 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                     progress.State = EbookProgressState.Importing;
                     progress.Percent = 100;
                     break;
+                case "needs_review":
+                    // Downloaded and held: BookOrbit's verification did not trust the
+                    // import (a title the request does not spell — "1984" arriving as
+                    // "Nineteen Eighty-Four" — or a different ISBN), so it waits for a
+                    // person. Without this it read as "still searching" forever.
+                    progress.State = EbookProgressState.NeedsAttention;
+                    progress.Percent = 100;
+                    break;
                 case "grabbed":
                 case "downloading":
                     progress.State = EbookProgressState.Downloading;

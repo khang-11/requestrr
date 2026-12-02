@@ -176,10 +176,14 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 // Nothing to pick either: the source returned no
                                 // releases at all, which is a different problem from
                                 // "nothing scored well" and needs a different answer.
+                                var held = progress.Percent >= 100
+                                    ? "the file downloaded but was held for review"
+                                    : "the source returned no releases for it";
+
                                 await message.ModifyAsync(
-                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the source returned "
-                                    + "no releases for it. Ask me again with a different spelling, or in BookOrbit → "
-                                    + "Requests to search it by hand.");
+                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — {held}"
+                                    + $"{Detail(progress)}. Open BookOrbit → Requests to approve it or pick another "
+                                    + "release; this message stops here rather than pretending to search.");
 
                                 _watches.TryRemove(entry.Key, out _);
                                 continue;
