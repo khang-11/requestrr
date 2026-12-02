@@ -41,6 +41,24 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
         private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
 
+        /// <summary>
+        /// Short id -> query, so a button can name a request without a Discord
+        /// component id having to carry a whole title (the cap is 100 characters).
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, string> _queries = new ConcurrentDictionary<string, string>();
+
+        public static string ShortQueryId(string query)
+        {
+            using var sha1 = System.Security.Cryptography.SHA1.Create();
+            var hash = sha1.ComputeHash(System.Text.Encoding.UTF8.GetBytes(query ?? string.Empty));
+            return Convert.ToHexString(hash).Substring(0, 10).ToLowerInvariant();
+        }
+
+        public static string QueryForId(string queryId)
+        {
+            return queryId != null && _queries.TryGetValue(queryId, out var query) ? query : null;
+        }
+
         // The bot restarts its engines whenever its settings change, so Start is called
         // more than once per process; one loop reads these fields, and each Start just
         // refreshes what it reads.
@@ -48,6 +66,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private DiscordClient _client;
         private IEbookProgressSource _source;
         private IEbookReleasePicker _picker;
+        private IEbookRequestReview _review;
         private EbooksNotificationsRepository _notifications;
         private ILogger _logger;
 
@@ -74,6 +93,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             _client = client;
             _source = source;
             _picker = source as IEbookReleasePicker;
+            _review = source as IEbookRequestReview;
             _notifications = notifications;
             _logger = logger;
 
@@ -176,14 +196,30 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 // Nothing to pick either: the source returned no
                                 // releases at all, which is a different problem from
                                 // "nothing scored well" and needs a different answer.
-                                var held = progress.Percent >= 100
-                                    ? "the file downloaded but was held for review"
-                                    : "the source returned no releases for it";
+                                // A held import has two answers a person can give, and both
+                                // can be given here: file it anyway, or throw it away and pick
+                                // another release. Nothing about this needs the web UI.
+                                if (progress.Percent >= 100 && _review != null)
+                                {
+                                    var queryId = ShortQueryId(watch.Query);
+                                    _queries[queryId] = watch.Query;
+
+                                    await message.ModifyAsync(new DiscordMessageBuilder()
+                                        .WithContent($"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the file "
+                                            + $"downloaded but was held for review{Detail(progress)}. "
+                                            + "File it anyway, or throw it away and pick another release?")
+                                        .AddComponents(
+                                            new DiscordButtonComponent(ButtonStyle.Success, $"Ebf/{watch.UserId}/{queryId}", "File it anyway"),
+                                            new DiscordButtonComponent(ButtonStyle.Secondary, $"Ebd/{watch.UserId}/{queryId}", "Try another release")));
+
+                                    _watches.TryRemove(entry.Key, out _);
+                                    continue;
+                                }
 
                                 await message.ModifyAsync(
-                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — {held}"
-                                    + $"{Detail(progress)}. Open BookOrbit → Requests to approve it or pick another "
-                                    + "release; this message stops here rather than pretending to search.");
+                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the source returned "
+                                    + "no releases for it. Ask me again with a different spelling, or in BookOrbit → "
+                                    + "Requests to search it by hand.");
 
                                 _watches.TryRemove(entry.Key, out _);
                                 continue;

@@ -72,12 +72,41 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         public string Language { get; set; }
     }
 
+    /// <summary>What a held import can lead to, once a person has decided.</summary>
+    public class EbookReviewResult
+    {
+        public bool Ok { get; set; }
+        /// <summary>Set when the book is on the shelf now (a filed import).</summary>
+        public string Title { get; set; }
+        /// <summary>The normalised query, so the caller can keep editing the message.</summary>
+        public string Query { get; set; }
+        public string Detail { get; set; }
+    }
+
     public class EbookGrabResult
     {
         public bool Ok { get; set; }
         /// <summary>The normalised query the grabbed request answers, for resuming progress edits.</summary>
         public string Query { get; set; }
         public string Title { get; set; }
+    }
+
+    /// <summary>
+    /// Clients that can resolve a *held* import: the file downloaded, but the client's
+    /// verification did not trust it (a title the request does not spell), so it waits
+    /// for somebody to say "file it anyway" or "that is the wrong book".
+    ///
+    /// Separate from <see cref="IEbookReleasePicker"/> because it needs different rights
+    /// on the client side: filing a held import is a moderation action there, not a
+    /// self-service one.
+    /// </summary>
+    public interface IEbookRequestReview
+    {
+        /// <summary>File the held import, whatever the score said.</summary>
+        Task<EbookReviewResult> FileHeldImportAsync(string query);
+
+        /// <summary>Throw the held import away; the request is then free to be searched again.</summary>
+        Task<EbookReviewResult> DiscardHeldImportAsync(string query);
     }
 
     /// <summary>

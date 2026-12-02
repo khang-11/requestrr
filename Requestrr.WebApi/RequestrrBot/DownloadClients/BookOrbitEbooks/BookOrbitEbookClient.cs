@@ -37,7 +37,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
     /// second one is what makes a request go straight to searching instead of
     /// waiting for somebody to approve it in the app.
     /// </summary>
-    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker
+    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker, IEbookRequestReview
     {
         /// <summary>How long a picker selection can be redeemed for.</summary>
         private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
@@ -536,6 +536,57 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             }
 
             return results;
+        }
+
+        /// <summary>
+        /// File a held import. BookOrbit keeps the downloaded file (and its dock entry)
+        /// while the request sits in `needs_review`, so this is the approver's "the score
+        /// is wrong, it is the right book" and it files exactly as a pass would have.
+        /// </summary>
+        public async Task<EbookReviewResult> FileHeldImportAsync(string query)
+        {
+            return await reviewCall(query, "force-file", "file the held import");
+        }
+
+        /// <summary>Throw the held import away, leaving the request free to be searched again.</summary>
+        public async Task<EbookReviewResult> DiscardHeldImportAsync(string query)
+        {
+            return await reviewCall(query, "discard-import", "discard the held import");
+        }
+
+        private async Task<EbookReviewResult> reviewCall(string query, string action, string description)
+        {
+            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+                return new EbookReviewResult { Ok = false, Detail = "that request is no longer tracked" };
+
+            var settings = _settingsProvider.Provider();
+            if (settings == null)
+                return new EbookReviewResult { Ok = false, Detail = "no BookOrbit configured" };
+
+            using var client = CreateClient(settings);
+            using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(
+                BuildUri(settings, $"api/v1/admin/book-requests/{requestId}/{action}"), content);
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning($"BookOrbit refused to {description} for request {requestId}: {(int)response.StatusCode} {body}");
+                return new EbookReviewResult { Ok = false, Query = query, Detail = "BookOrbit refused" };
+            }
+
+            _logger.LogInformation($"BookOrbit: {description} for request {requestId} (\"{query}\")");
+
+            var reviewed = JObject.Parse(body);
+            var title = reviewed["title"]?.Value<string>();
+            var status = reviewed["status"]?.Value<string>();
+
+            // a filed import is on the shelf; a discarded one is open again
+            if (action == "force-file")
+                _requestIds.TryRemove(query, out _);
+
+            return new EbookReviewResult { Ok = true, Query = query, Title = title, Detail = status };
         }
 
         /// <summary>Grab one release for the request the picker came from.</summary>

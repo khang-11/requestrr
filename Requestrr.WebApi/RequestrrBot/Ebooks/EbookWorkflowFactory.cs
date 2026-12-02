@@ -72,6 +72,12 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             return GetEbookClient<IEbookProgressSource>(settings);
         }
 
+        /// <summary>The held-import resolver for the configured client, or null.</summary>
+        public IEbookRequestReview CreateReviewSource(DiscordSettings settings)
+        {
+            return GetEbookClient<IEbookRequestReview>(settings);
+        }
+
         /// <summary>The release picker for the configured client, or null when it has none.</summary>
         public IEbookReleasePicker CreateReleasePicker(DiscordSettings settings)
         {

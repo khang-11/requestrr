@@ -568,6 +568,16 @@ namespace Requestrr.WebApi.RequestrrBot
                         // a release picked for a request BookOrbit handed back
                         await HandleEbookReleasePickAsync(e);
                     }
+                    else if (e.Id.ToLower().StartsWith("ebf/"))
+                    {
+                        // "file it anyway" on a held import
+                        await HandleEbookHeldImportAsync(e, file: true);
+                    }
+                    else if (e.Id.ToLower().StartsWith("ebd/"))
+                    {
+                        // "try another release" on a held import
+                        await HandleEbookHeldImportAsync(e, file: false);
+                    }
                     else if (e.Id.ToLower().StartsWith("ebs"))
                     {
                         var parts = e.Id.Split("/").Skip(1).ToArray();
@@ -1413,6 +1423,81 @@ namespace Requestrr.WebApi.RequestrrBot
         private AudiobookRequestingWorkflow CreateAudiobookRequestWorkFlow(ComponentInteractionCreateEventArgs e, int categoryId)
         {
             return _audiobookWorkflowFactory.CreateRequestingWorkflow(e.Interaction, categoryId);
+        }
+
+
+        /// <summary>
+        /// Answer a held import from Discord: file it anyway, or discard it and go back
+        /// to picking a release. Both are BookOrbit moderation actions, which is why the
+        /// bot's API key carries manage_book_requests.
+        /// </summary>
+        private async Task HandleEbookHeldImportAsync(ComponentInteractionCreateEventArgs e, bool file)
+        {
+            var parts = e.Id.Split('/');
+            var queryId = parts.Length > 2 ? parts[2] : null;
+            var query = Ebooks.EbookProgressWatcher.QueryForId(queryId);
+
+            var review = _ebookWorkflowFactory.CreateReviewSource(_currentSettings);
+
+            if (review == null || string.IsNullOrWhiteSpace(query))
+            {
+                await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
+                    new DiscordInteractionResponseBuilder().WithContent("That review is no longer open — ask me again."));
+                return;
+            }
+
+            await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
+                new DiscordInteractionResponseBuilder().WithContent(file ? "📥 Filing it…" : "🔄 Discarding it…"));
+
+            var result = file
+                ? await review.FileHeldImportAsync(query)
+                : await review.DiscardHeldImportAsync(query);
+
+            if (result == null || !result.Ok)
+            {
+                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                    .WithContent($"Could not do that ({result?.Detail ?? "no answer from BookOrbit"}). Ask me again."));
+                return;
+            }
+
+            var mention = ulong.TryParse(parts.Length > 1 ? parts[1] : null, out var requester)
+                ? $"<@{requester}> "
+                : null;
+
+            if (file)
+            {
+                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                    .WithContent($"{mention}📚 **{result.Title ?? query}** is in the library — enjoy!"));
+                return;
+            }
+
+            // discarded: straight back to the release picker for a second opinion
+            var picker = _ebookWorkflowFactory.CreateReleasePicker(_currentSettings);
+            var releases = picker == null ? null : await picker.GetReleasesAsync(query);
+
+            if (releases == null || releases.Count == 0)
+            {
+                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                    .WithContent($"{mention}the held copy was discarded, and the source has no other release for it."));
+                return;
+            }
+
+            var options = releases.Take(5).Select((release, index) => new DiscordSelectComponentOption(
+                $"{index + 1}. {release.Title}".Length > 100 ? $"{index + 1}. {release.Title}".Substring(0, 97) + "..." : $"{index + 1}. {release.Title}",
+                release.Id,
+                DescribeRelease(release))).ToList();
+
+            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+                .WithContent($"{mention}🔄 Discarded. Pick another release:")
+                .AddComponents(new DiscordSelectComponent($"Ebg/{parts[1]}", "Pick a release", options)));
+        }
+
+        private static string DescribeRelease(Requestrr.WebApi.RequestrrBot.Ebooks.EbookRelease release)
+        {
+            var parts = new[] { release.Score > 0 ? $"{release.Score} pts" : null, release.Format, release.Language }
+                .Where(part => !string.IsNullOrWhiteSpace(part));
+            var description = string.Join(" · ", parts);
+            return description.Length <= 100 ? description : description.Substring(0, 97) + "...";
         }
 
 
