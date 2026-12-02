@@ -450,12 +450,9 @@ namespace Requestrr.WebApi.RequestrrBot
                     await _ebookNotificationEngine.StopAsync();
                 }
 
-                if (_currentSettings.EbookDownloadClient != DownloadClient.Disabled && _currentSettings.NotificationMode != NotificationMode.Disabled)
-                {
-                    _ebookNotificationEngine = _ebookWorkflowFactory.CreateEbookNotificationEngine(_client, _logger);
-                }
-
-                _ebookNotificationEngine?.Start();
+                // Deliberately no ebook arrival DM: the message that asked for the book
+                // is edited into the notification (and persisted across restarts), so a DM
+                // would be a second, unwanted one. `_ebookNotificationEngine` stays null.
 
                 // live edits of the reply that asked for the book, when the client can
                 // report progress (BookOrbit can; a Prowlarr hand-off cannot)

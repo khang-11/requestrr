@@ -58,6 +58,16 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     {
         /// <summary>The state of the last request made for this normalised query, or null.</summary>
         Task<EbookProgress> GetProgressAsync(string query);
+
+        /// <summary>
+        /// The id the client gave the request, so a watch survives a bot restart: the
+        /// id is what a progress look-up needs, and it is the one thing the client keeps
+        /// only in memory.
+        /// </summary>
+        int? RequestIdFor(string query);
+
+        /// <summary>Teach the client an id again after a restart, before the next look-up.</summary>
+        void Remember(string query, int requestId);
     }
 
     /// <summary>One release a source offered for a request that was handed back.</summary>

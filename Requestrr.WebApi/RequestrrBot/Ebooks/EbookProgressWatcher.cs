@@ -1,9 +1,12 @@
 using DSharpPlus;
+using Newtonsoft.Json;
 using DSharpPlus.Entities;
 using Microsoft.Extensions.Logging;
 using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -33,6 +36,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             public ulong MessageId;
             public string Query;
             public ulong UserId;
+            public int? RequestId;
             public DateTime StartedAt = DateTime.UtcNow;
         }
 
@@ -40,6 +44,14 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private static readonly TimeSpan Ttl = TimeSpan.FromHours(2);
 
         private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
+
+        /// <summary>
+        /// Where the open watches live between restarts. There is no arrival DM any more —
+        /// the message *is* the notification — so a restart must not lose it. It carries
+        /// the client's request id, which is the only thing progress needs and the one
+        /// thing the client keeps solely in memory.
+        /// </summary>
+        private static string StorePath => Path.Combine(SettingsFile.SettingsFolder, "ebook-watches.json");
 
         /// <summary>
         /// Short id -> query, so a button can name a request without a Discord
@@ -82,7 +94,10 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                 MessageId = messageId,
                 Query = Ebook.NormalizeQuery(query),
                 UserId = userId,
+                RequestId = _source?.RequestIdFor(Ebook.NormalizeQuery(query)),
             };
+
+            Persist();
         }
 
         public void Start(DiscordClient client, IEbookProgressSource source, EbooksNotificationsRepository notifications, ILogger logger)
@@ -94,6 +109,16 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             _source = source;
             _picker = source as IEbookReleasePicker;
             _review = source as IEbookRequestReview;
+
+            // restore what was open before the last restart, and teach the client the ids
+            // it lost, or those messages would sit frozen
+            foreach (var entry in Restore())
+            {
+                if (entry.RequestId.HasValue)
+                    source.Remember(entry.Query, entry.RequestId.Value);
+
+                _watches[$"{entry.ChannelId}/{entry.MessageId}"] = entry;
+            }
             _notifications = notifications;
             _logger = logger;
 
@@ -115,6 +140,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                         if (DateTime.UtcNow - watch.StartedAt > Ttl)
                         {
                             _watches.TryRemove(entry.Key, out _);
+                                Persist();
                             continue;
                         }
 
@@ -126,6 +152,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                             {
                                 // the client lost the request (restart); leave it to the DM engine
                                 _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                 continue;
                             }
 
@@ -135,6 +162,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                             if (message == null)
                             {
                                 _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                 continue;
                             }
 
@@ -146,6 +174,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 // the message *is* the notification now
                                 _notifications.RemoveNotification(watch.UserId.ToString(), watch.Query);
                                 _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                 continue;
                             }
 
@@ -156,6 +185,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     + "Ask me again and I will look for another release.");
 
                                 _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                 continue;
                             }
 
@@ -190,6 +220,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                         .AddComponents(select));
 
                                     _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                     continue;
                                 }
 
@@ -213,6 +244,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                             new DiscordButtonComponent(ButtonStyle.Secondary, $"Ebd/{watch.UserId}/{queryId}", "Try another release")));
 
                                     _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                     continue;
                                 }
 
@@ -222,6 +254,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     + "Requests to search it by hand.");
 
                                 _watches.TryRemove(entry.Key, out _);
+                                Persist();
                                 continue;
                             }
 
@@ -238,6 +271,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                         {
                             _logger?.LogDebug(ex, "Ebook progress update failed for \"" + watch.Query + "\"");
                             _watches.TryRemove(entry.Key, out _);
+                                Persist();
                         }
                     }
                 }
@@ -259,6 +293,38 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             }.Where(part => !string.IsNullOrWhiteSpace(part));
 
             return Truncate(string.Join(" · ", parts), 100);
+        }
+
+        private static IEnumerable<Watch> Restore()
+        {
+            try
+            {
+                if (!File.Exists(StorePath))
+                    return Array.Empty<Watch>();
+
+                var stored = JsonConvert.DeserializeObject<List<Watch>>(File.ReadAllText(StorePath));
+                var cutoff = DateTime.UtcNow - Ttl;
+
+                return (stored ?? new List<Watch>()).Where(watch => watch.StartedAt > cutoff).ToList();
+            }
+            catch
+            {
+                // an unreadable file means no watches, not a crash on startup
+                return Array.Empty<Watch>();
+            }
+        }
+
+        private void Persist()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(StorePath) ?? ".");
+                File.WriteAllText(StorePath, JsonConvert.SerializeObject(_watches.Values.ToList()));
+            }
+            catch
+            {
+                // best effort: losing persistence is not worth failing an edit over
+            }
         }
 
         private static string Detail(EbookProgress progress) =>

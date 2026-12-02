@@ -478,6 +478,17 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             return progress;
         }
 
+        public int? RequestIdFor(string query)
+        {
+            return _requestIds.TryGetValue(query ?? string.Empty, out var requestId) ? requestId : (int?)null;
+        }
+
+        public void Remember(string query, int requestId)
+        {
+            if (!string.IsNullOrWhiteSpace(query) && requestId > 0)
+                _requestIds[query] = requestId;
+        }
+
         /// <summary>
         /// The releases behind a hand-back, best first. Uses the self-fulfilment route:
         /// the request belongs to this key's user, so no approver is involved.
