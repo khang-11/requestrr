@@ -1437,7 +1437,15 @@ namespace Requestrr.WebApi.RequestrrBot
             var queryId = parts.Length > 2 ? parts[2] : null;
             var query = Ebooks.EbookProgressWatcher.QueryForId(queryId);
 
-            var review = _ebookWorkflowFactory.CreateReviewSource(_currentSettings);
+            IEbookRequestReview review = null;
+            try
+            {
+                review = _ebookWorkflowFactory.CreateReviewSource(_currentSettings);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "ebook review source unavailable");
+            }
 
             if (review == null || string.IsNullOrWhiteSpace(query))
             {
@@ -1455,19 +1463,17 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (result == null || !result.Ok)
             {
-                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                    .WithContent($"Could not do that ({result?.Detail ?? "no answer from BookOrbit"}). Ask me again."));
+                await e.Message.ModifyAsync($"Could not do that ({result?.Detail ?? "no answer from BookOrbit"}). Ask me again.");
                 return;
             }
 
-            var mention = ulong.TryParse(parts.Length > 1 ? parts[1] : null, out var requester)
-                ? $"<@{requester}> "
-                : null;
+            var mention = ulong.TryParse(parts.Length > 1 ? parts[1] : null, out _)
+                ? $"<@{parts[1]}> "
+                : string.Empty;
 
             if (file)
             {
-                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                    .WithContent($"{mention}📚 **{result.Title ?? query}** is in the library — enjoy!"));
+                await e.Message.ModifyAsync($"{mention}📚 **{result.Title ?? query}** is in the library — enjoy!");
                 return;
             }
 
@@ -1477,8 +1483,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             if (releases == null || releases.Count == 0)
             {
-                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                    .WithContent($"{mention}the held copy was discarded, and the source has no other release for it."));
+                await e.Message.ModifyAsync($"{mention}the held copy was discarded, and the source has no other release for it.");
                 return;
             }
 
@@ -1487,7 +1492,7 @@ namespace Requestrr.WebApi.RequestrrBot
                 release.Id,
                 DescribeRelease(release))).ToList();
 
-            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
+            await e.Message.ModifyAsync(new DiscordMessageBuilder()
                 .WithContent($"{mention}🔄 Discarded. Pick another release:")
                 .AddComponents(new DiscordSelectComponent($"Ebg/{parts[1]}", "Pick a release", options)));
         }
@@ -1510,36 +1515,55 @@ namespace Requestrr.WebApi.RequestrrBot
             if (e.Values == null || !e.Values.Any())
                 return;
 
-            var picker = _ebookWorkflowFactory.CreateReleasePicker(_currentSettings);
-
-            if (picker == null)
+            if (e.Values == null || !e.Values.Any())
             {
+                // a select that arrived without a choice: show it again rather than fail
                 await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
-                    new DiscordInteractionResponseBuilder().WithContent("This client cannot grab a chosen release."));
+                    new DiscordInteractionResponseBuilder().WithContent("Nothing was picked — run the search again."));
                 return;
             }
 
             await e.Interaction.CreateResponseAsync(InteractionResponseType.UpdateMessage,
                 new DiscordInteractionResponseBuilder().WithContent("📥 Starting the download…"));
 
-            var result = await picker.GrabReleaseAsync(e.Values.Single());
-
-            if (result == null || !result.Ok)
+            IEbookReleasePicker picker;
+            try
             {
-                await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                    .WithContent("Could not start that download — ask me to search again."));
+                picker = _ebookWorkflowFactory.CreateReleasePicker(_currentSettings);
+            }
+            catch (Exception ex)
+            {
+                // _currentSettings is default-initialised until the bot applies its
+                // configuration, so a click during a restart used to land here as an
+                // exception and surface as "an unexpected error occurred".
+                _logger.LogWarning(ex, "ebook release picker unavailable");
+                picker = null;
+            }
+
+            if (picker == null)
+            {
+                await e.Message.ModifyAsync("The ebook client is not ready yet (the bot is starting) — try again in a moment.");
                 return;
             }
 
-            var mention = ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var requester)
-                ? $"<@{requester}> "
-                : string.Empty;
+            var result = await picker.GrabReleaseAsync(e.Values.First());
 
-            await e.Interaction.EditOriginalResponseAsync(new DiscordWebhookBuilder()
-                .WithContent($"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)"));
+            if (result == null || !result.Ok)
+            {
+                await e.Message.ModifyAsync("Could not start that download — ask me to search again.");
+                return;
+            }
 
-            if (ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var userId))
-                _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, userId);
+            var hasRequester = ulong.TryParse(e.Id.Split("/").Skip(1).FirstOrDefault(), out var requester);
+            var mention = hasRequester ? $"<@{requester}> " : string.Empty;
+
+            // Edit the message itself, not the interaction's webhook: the webhook route is
+            // only good while the interaction token is, and a slow grab can outlive a
+            // retried one.
+            await e.Message.ModifyAsync($"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)");
+
+            if (hasRequester)
+                _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, requester);
         }
 
 
