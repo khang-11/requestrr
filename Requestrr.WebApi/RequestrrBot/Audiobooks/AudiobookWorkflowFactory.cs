@@ -50,6 +50,16 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
                 CreateNotificationWorkflow(interaction, settings));
         }
 
+        /// <summary>
+        /// The searcher the progress watcher polls. Only valid for a client that reports
+        /// progress; the caller checks the download client is enabled first, because
+        /// GetAudiobookClient throws for Disabled.
+        /// </summary>
+        public IAudiobookSearcher CreateProgressSource(DiscordSettings settings)
+        {
+            return GetAudiobookClient<IAudiobookSearcher>(settings);
+        }
+
         public IAudiobookNotificationWorkflow CreateNotificationWorkflow(DiscordInteraction interaction)
         {
             DiscordSettings settings = _settingsProvider.Provide();

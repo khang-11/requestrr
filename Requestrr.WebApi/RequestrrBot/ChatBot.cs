@@ -52,7 +52,6 @@ namespace Requestrr.WebApi.RequestrrBot
         private readonly ILogger<ChatBot> _logger;
         private readonly DiscordSettingsProvider _discordSettingsProvider;
         private readonly AudiobookProgressWatcher _audiobookProgressWatcher = new AudiobookProgressWatcher();
-        private bool _audiobookProgressStarted;
         private readonly ConcurrentBag<Func<Task>> _refreshQueue = new ConcurrentBag<Func<Task>>();
         private DiscordSettings _currentSettings = new DiscordSettings();
         private MovieWorkflowFactory _movieWorkflowFactory;
@@ -441,6 +440,25 @@ namespace Requestrr.WebApi.RequestrrBot
             catch (System.Exception ex)
             {
                 _logger.LogError(ex, "Error while starting audiobook notification engine: " + ex.Message);
+            }
+
+            try
+            {
+                // Live edits of the reply that asked for the audiobook, and the arrival
+                // mention. Started here rather than in the factory because it needs the
+                // Discord client, which only exists once the connection is up.
+                if (_currentSettings.AudiobookDownloadClient != DownloadClient.Disabled)
+                {
+                    _audiobookProgressWatcher.Start(
+                        _client,
+                        _audiobookWorkflowFactory.CreateProgressSource(_currentSettings),
+                        _audiobookNotificationRepository,
+                        _logger);
+                }
+            }
+            catch (System.Exception ex)
+            {
+                _logger.LogError(ex, "Error while starting audiobook progress watcher: " + ex.Message);
             }
 
             try
