@@ -76,11 +76,47 @@ namespace Requestrr.WebApi.RequestrrBot.Audiobooks
             {
                 await _userInterface.WarnAudiobookAlreadyAvailableAsync(audiobook);
             }
-            else
+            else if (IsDownloadActive(audiobook))
             {
+                // A row exists *and* something is moving: the honest answer is "already
+                // requested", and the watcher keeps that message updated from now on.
                 await _userInterface.WarnAudiobookAlreadyRequestedAsync(audiobook);
                 await _notificationWorkflow.NotifyForExistingRequestAsync(_user.UserId, audiobook);
             }
+            else
+            {
+                // Requested, but nothing is downloading (no state at all, or a failed
+                // one). The row alone is not a download: ABR's 409 is per *user*, and
+                // both /download and /auto-download work on an existing request, so the
+                // release list is still the right answer instead of a dead end.
+                //
+                // This is the case a request made while the tracker was misconfigured
+                // leaves behind: the row exists forever and used to block every retry.
+                var sources = await _requester.GetSourcesAsync(audiobook);
+
+                if (sources.Any())
+                {
+                    await _userInterface.ShowSourceSelection(new AudiobookRequest(_user, _categoryId), audiobook, sources);
+                }
+                else
+                {
+                    await _userInterface.WarnAudiobookAlreadyRequestedAsync(audiobook);
+                    await _notificationWorkflow.NotifyForExistingRequestAsync(_user.UserId, audiobook);
+                }
+            }
+        }
+
+        /// <summary>
+        /// True when AudioBookRequest says something is actually happening for this book.
+        /// `Requested` only means a row exists, which can be years old and long dead.
+        /// </summary>
+        private static bool IsDownloadActive(Audiobook audiobook)
+        {
+            var state = audiobook.DownloadState;
+
+            return string.Equals(state, "queued", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(state, "downloading", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(state, "complete", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Grab the release the user picked from the source list.</summary>

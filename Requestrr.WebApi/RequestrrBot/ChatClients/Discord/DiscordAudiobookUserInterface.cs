@@ -115,6 +115,18 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                         $"{Language.Current.DiscordCommandAudiobookAlreadyRequested.ReplaceTokens(audiobook)} ({DescribeProgress(audiobook)})")
                     .AddEmbed(GenerateAudiobookDetails(audiobook))
                     .AddComponents(requestedButton));
+
+            // Something is downloading for this book, so keep the reply live instead of
+            // showing a frozen percentage snapshot.
+            try
+            {
+                var message = await _interactionContext.GetOriginalResponseAsync();
+                Watcher?.Track(message.ChannelId, message.Id, audiobook.Asin, _interactionContext.User.Id);
+            }
+            catch
+            {
+                // Editing later is a nicety; never fail the response over it.
+            }
         }
 
         /// <summary>
@@ -155,6 +167,18 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
                 new DiscordWebhookBuilder()
                     .WithContent($"Downloading **{LimitStringSize(source.Title, 120)}** ({source.Seeders} seeders). I'll ping you when it's in the library.")
                     .AddComponents(successButton));
+
+            // Without this the promise above is a lie: the reply never changes and the
+            // arrival is only ever a DM.
+            try
+            {
+                var message = await _interactionContext.GetOriginalResponseAsync();
+                Watcher?.Track(message.ChannelId, message.Id, audiobook.Asin, _interactionContext.User.Id);
+            }
+            catch
+            {
+                // Editing later is a nicety; never fail the request over it.
+            }
         }
 
         public async Task DisplaySourceRequestFailedAsync(Audiobook audiobook)
