@@ -17,6 +17,6 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         /// title it found. Used both before a request ("already in the library") and
         /// by the notification engine (one look-up per pending query, per tick).
         /// </summary>
-        Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token);
+        Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token, int libraryId = 0);
     }
 }

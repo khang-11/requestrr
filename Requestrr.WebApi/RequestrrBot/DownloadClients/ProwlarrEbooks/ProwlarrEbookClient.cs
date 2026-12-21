@@ -116,7 +116,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks
             return true;
         }
 
-        public async Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token)
+        public async Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token, int libraryId = 0)
         {
             var found = new Dictionary<string, string>();
 

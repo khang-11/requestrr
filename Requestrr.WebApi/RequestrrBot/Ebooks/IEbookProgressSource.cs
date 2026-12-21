@@ -57,17 +57,17 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     public interface IEbookProgressSource
     {
         /// <summary>The state of the last request made for this normalised query, or null.</summary>
-        Task<EbookProgress> GetProgressAsync(string query);
+        Task<EbookProgress> GetProgressAsync(string query, int libraryId = 0);
 
         /// <summary>
         /// The id the client gave the request, so a watch survives a bot restart: the
         /// id is what a progress look-up needs, and it is the one thing the client keeps
         /// only in memory.
         /// </summary>
-        int? RequestIdFor(string query);
+        int? RequestIdFor(string query, int libraryId = 0);
 
         /// <summary>Teach the client an id again after a restart, before the next look-up.</summary>
-        void Remember(string query, int requestId);
+        void Remember(string query, int requestId, int libraryId = 0);
     }
 
     /// <summary>One release a source offered for a request that was handed back.</summary>
@@ -98,6 +98,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         public bool Ok { get; set; }
         /// <summary>The normalised query the grabbed request answers, for resuming progress edits.</summary>
         public string Query { get; set; }
+        /// <summary>Which library's request it was, so progress stays scoped to it.</summary>
+        public int LibraryId { get; set; }
         public string Title { get; set; }
     }
 
@@ -113,10 +115,10 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     public interface IEbookRequestReview
     {
         /// <summary>File the held import, whatever the score said.</summary>
-        Task<EbookReviewResult> FileHeldImportAsync(string query);
+        Task<EbookReviewResult> FileHeldImportAsync(string query, int libraryId = 0);
 
         /// <summary>Throw the held import away; the request is then free to be searched again.</summary>
-        Task<EbookReviewResult> DiscardHeldImportAsync(string query);
+        Task<EbookReviewResult> DiscardHeldImportAsync(string query, int libraryId = 0);
     }
 
     /// <summary>
@@ -130,7 +132,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     public interface IEbookReleasePicker
     {
         /// <summary>Ranked releases for the last request made for this query.</summary>
-        Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query);
+        Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query, int libraryId = 0);
 
         /// <summary>Grab one, by the id this client handed out.</summary>
         Task<EbookGrabResult> GrabReleaseAsync(string releaseId);

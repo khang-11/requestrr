@@ -175,14 +175,15 @@ namespace Requestrr.WebApi.RequestrrBot
         /// Ebook arrivals are keyed by the normalised search query (see
         /// EbooksNotificationsRepository): Calibre-Web knows titles, not releases.
         /// </summary>
-        public static void WriteEbooks(Dictionary<string, string[]> ebookNotifications)
+        public static void WriteEbooks(IEnumerable<(string UserId, int LibraryId, string[] Queries)> ebookNotifications)
         {
             lock (_lock)
             {
                 _cachedNotifications.Ebooks = JToken.FromObject(ebookNotifications.Select(x => new
                 {
-                    UserId = x.Key,
-                    EbookQueries = x.Value
+                    UserId = x.UserId,
+                    LibraryId = x.LibraryId,
+                    EbookQueries = x.Queries
                 }).ToArray());
 
                 _hasChanged = true;

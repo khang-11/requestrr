@@ -50,20 +50,26 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
 
                         if (pending.Any())
                         {
-                            var inLibrary = await _ebookSearcher.SearchLibraryAsync(pending.Keys.ToList(), _tokenSource.Token);
-
-                            foreach (var query in pending.Keys.Where(inLibrary.ContainsKey))
+                            foreach (var group in pending)
                             {
                                 if (_tokenSource.IsCancellationRequested)
                                     return;
 
+                                var query = group.Key.Query;
+                                var libraryId = group.Key.LibraryId;
+                                var inLibrary = await _ebookSearcher.SearchLibraryAsync(
+                                    new[] { query }, _tokenSource.Token, libraryId);
+
+                                if (!inLibrary.ContainsKey(query))
+                                    continue;
+
                                 try
                                 {
                                     var notified = await _notifier.NotifyEbookAsync(
-                                        pending[query].ToArray(), query, inLibrary[query], _tokenSource.Token);
+                                        group.Value.ToArray(), query, inLibrary[query], _tokenSource.Token);
 
                                     foreach (var userId in notified)
-                                        _notificationsRepository.RemoveNotification(userId, query);
+                                        _notificationsRepository.RemoveNotification(userId, query, libraryId);
                                 }
                                 catch (Exception ex)
                                 {

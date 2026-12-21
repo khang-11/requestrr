@@ -16,6 +16,15 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     /// </summary>
     public interface IEbookUserInterface
     {
+        /// <summary>Send the first "searching" response of a slash command.</summary>
+        Task BeginSearchAsync();
+
+        /// <summary>Pick (or explain who can pick) this server's BookOrbit library.</summary>
+        Task ShowLibrarySetupAsync(IReadOnlyList<EbookLibrary> libraries);
+
+        /// <summary>The slash command was used somewhere with no Discord server.</summary>
+        Task WarnNoGuildAsync();
+
         /// <summary>Release picker for a search with more than one result.</summary>
         Task ShowEbookSelectionAsync(EbookRequest request, IReadOnlyList<Ebook> ebooks, string query);
 

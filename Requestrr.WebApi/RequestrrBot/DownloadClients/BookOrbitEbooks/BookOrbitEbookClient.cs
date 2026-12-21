@@ -37,7 +37,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
     /// second one is what makes a request go straight to searching instead of
     /// waiting for somebody to approve it in the app.
     /// </summary>
-    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker, IEbookRequestReview
+    public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker, IEbookRequestReview, IEbookLibraryCatalog
     {
         /// <summary>How long a picker selection can be redeemed for.</summary>
         private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
@@ -57,10 +57,9 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         private readonly BookOrbitEbookSettingsProvider _settingsProvider;
 
         /// <summary>
-        /// normalised query -> the BookOrbit request it became, so the live message can
-        /// report progress. BookOrbit is the one component that knows how far along a
-        /// request is; a Prowlarr hand-off has no equivalent, which is why this lives
-        /// behind <see cref="IEbookProgressSource"/>.
+        /// normalised query + library -> the BookOrbit request it became, so the live
+        /// message can report progress. Keyed by library as well as query because two
+        /// Discord servers with different libraries can ask for the same book.
         /// </summary>
         private readonly ConcurrentDictionary<string, int> _requestIds = new ConcurrentDictionary<string, int>();
 
@@ -69,8 +68,8 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// indexer row and the release guid. BookOrbit resolves the download link from
         /// those itself, so nothing here is a URL.
         /// </summary>
-        private readonly ConcurrentDictionary<string, (int RequestId, int IndexerId, string Guid, string Query, string Title)> _releases =
-            new ConcurrentDictionary<string, (int, int, string, string, string)>();
+        private readonly ConcurrentDictionary<string, (int RequestId, int IndexerId, string Guid, string Query, string Title, int LibraryId)> _releases =
+            new ConcurrentDictionary<string, (int, int, string, string, string, int)>();
 
         /// <summary>picker id -> the candidate it stands for, and the query it answered.</summary>
         private readonly ConcurrentDictionary<string, (JObject Candidate, string Query, bool Available, DateTime CachedAt)> _candidates =
@@ -86,6 +85,44 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             _settingsProvider = settingsProvider;
         }
 
+        /// <summary>The BookOrbit libraries an ebook request can be filed into.</summary>
+        public async Task<IReadOnlyList<EbookLibrary>> GetLibrariesAsync()
+        {
+            var settings = _settingsProvider.Provider();
+            if (settings == null || string.IsNullOrWhiteSpace(settings.Hostname))
+                return Array.Empty<EbookLibrary>();
+
+            try
+            {
+                using var client = CreateClient(settings);
+                using var response = await client.GetAsync(BuildUri(settings, "api/v1/libraries"));
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning($"BookOrbit libraries list failed: {(int)response.StatusCode} {body}");
+                    return Array.Empty<EbookLibrary>();
+                }
+
+                var libraries = JArray.Parse(body);
+                return libraries
+                    .OfType<JObject>()
+                    .Select(library => new EbookLibrary
+                    {
+                        Id = library["id"]?.Value<int>() ?? 0,
+                        Name = (string)library["name"] ?? string.Empty,
+                    })
+                    .Where(library => library.Id > 0 && !string.IsNullOrWhiteSpace(library.Name))
+                    .OrderBy(library => library.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception, "BookOrbit libraries list failed: " + exception.Message);
+                return Array.Empty<EbookLibrary>();
+            }
+        }
+
         public async Task<IReadOnlyList<Ebook>> SearchEbooksAsync(EbookRequest request, string query)
         {
             var settings = _settingsProvider.Provider();
@@ -97,7 +134,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
             var normalized = Ebook.NormalizeQuery(query);
 
-            var inLibrary = await SearchLibraryAsync(new[] { normalized }, CancellationToken.None);
+            var inLibrary = await SearchLibraryAsync(new[] { normalized }, CancellationToken.None, request?.LibraryId ?? 0);
             var candidates = await SearchCandidatesAsync(settings, query, CancellationToken.None);
 
             if (!candidates.Any())
@@ -198,8 +235,9 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             if (!string.IsNullOrWhiteSpace((string)candidate["providerId"]))
                 payload["providerId"] = (string)candidate["providerId"];
 
-            if (settings.LibraryId > 0)
-                payload["targetLibraryId"] = settings.LibraryId;
+            var libraryId = request?.LibraryId > 0 ? request.LibraryId : settings.LibraryId;
+            if (libraryId > 0)
+                payload["targetLibraryId"] = libraryId;
 
             using var client = CreateClient(settings);
             using var content = new StringContent(payload.ToString(), Encoding.UTF8, "application/json");
@@ -215,7 +253,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             var requestId = JObject.Parse(body)["request"]?["id"]?.Value<int>();
 
             if (requestId.HasValue)
-                _requestIds[ebook.Query] = requestId.Value;
+                _requestIds[RequestKey(ebook.Query, libraryId)] = requestId.Value;
 
             _logger.LogInformation($"BookOrbit is fetching {ebook.Title} for user {request?.User?.Username} (request {requestId})");
 
@@ -227,7 +265,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// found. Used before a request ("already on the shelf") and by the
         /// notification engine, once a minute per pending query.
         /// </summary>
-        public async Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token)
+        public async Task<Dictionary<string, string>> SearchLibraryAsync(IReadOnlyCollection<string> queries, CancellationToken token, int libraryId = 0)
         {
             var found = new Dictionary<string, string>();
 
@@ -247,7 +285,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
                 try
                 {
-                    var title = await SearchLibraryAsync(client, settings, query, token);
+                    var title = await SearchLibraryAsync(client, settings, query, token, libraryId);
 
                     if (!string.IsNullOrWhiteSpace(title))
                         found[query] = title;
@@ -263,7 +301,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             return found;
         }
 
-        private async Task<string> SearchLibraryAsync(HttpClient client, BookOrbitEbookSettings settings, string query, CancellationToken token)
+        private async Task<string> SearchLibraryAsync(HttpClient client, BookOrbitEbookSettings settings, string query, CancellationToken token, int libraryId)
         {
             // /search needs at least two characters; anything shorter cannot match a
             // title anyway.
@@ -287,8 +325,13 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
             foreach (var hit in books)
             {
-                // a hit is { item: <book card>, matchedField, matchedText }
+                // a hit is { item: <book card>, matchedField, matchedText }. When the
+                // guild has a library, a copy in another library is not "already here".
                 var title = (string)(hit["item"]?["title"]);
+                var hitLibraryId = hit["item"]?["libraryId"]?.Value<int>();
+
+                if (libraryId > 0 && hitLibraryId.HasValue && hitLibraryId.Value != libraryId)
+                    continue;
 
                 if (!string.IsNullOrWhiteSpace(title) && TitleMatchesQuery(title, query))
                     return title;
@@ -395,9 +438,10 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// searching → grabbed → downloading → importing → available, and the
         /// download row carries `progressPercent` while it is fetching.
         /// </summary>
-        public async Task<EbookProgress> GetProgressAsync(string query)
+        public async Task<EbookProgress> GetProgressAsync(string query, int libraryId = 0)
         {
-            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+            var key = RequestKey(query, libraryId);
+            if (!_requestIds.TryGetValue(key, out var requestId))
                 return null;
 
             var settings = _settingsProvider.Provider();
@@ -410,7 +454,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
                 // deleted in the app; stop watching rather than reporting a ghost
-                _requestIds.TryRemove(query, out _);
+                _requestIds.TryRemove(key, out _);
                 return null;
             }
 
@@ -435,7 +479,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             {
                 case "available":
                     progress.State = EbookProgressState.Available;
-                    _requestIds.TryRemove(query, out _);
+                    _requestIds.TryRemove(key, out _);
                     break;
                 case "importing":
                     progress.State = EbookProgressState.Importing;
@@ -478,24 +522,26 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             return progress;
         }
 
-        public int? RequestIdFor(string query)
+        public int? RequestIdFor(string query, int libraryId = 0)
         {
-            return _requestIds.TryGetValue(query ?? string.Empty, out var requestId) ? requestId : (int?)null;
+            return _requestIds.TryGetValue(RequestKey(query, libraryId), out var requestId) ? requestId : (int?)null;
         }
 
-        public void Remember(string query, int requestId)
+        public void Remember(string query, int requestId, int libraryId = 0)
         {
             if (!string.IsNullOrWhiteSpace(query) && requestId > 0)
-                _requestIds[query] = requestId;
+                _requestIds[RequestKey(query, libraryId)] = requestId;
         }
+
+        private static string RequestKey(string query, int libraryId) => $"{query ?? string.Empty}|{libraryId}";
 
         /// <summary>
         /// The releases behind a hand-back, best first. Uses the self-fulfilment route:
         /// the request belongs to this key's user, so no approver is involved.
         /// </summary>
-        public async Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query)
+        public async Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query, int libraryId = 0)
         {
-            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+            if (!_requestIds.TryGetValue(RequestKey(query, libraryId), out var requestId))
                 return Array.Empty<EbookRelease>();
 
             var settings = _settingsProvider.Provider();
@@ -533,7 +579,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
                 var id = ShortId($"{indexerId}:{guid}");
 
-                _releases[id] = (requestId, indexerId, guid, query ?? string.Empty, title);
+                _releases[id] = (requestId, indexerId, guid, query ?? string.Empty, title, libraryId);
 
                 results.Add(new EbookRelease
                 {
@@ -554,20 +600,21 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// while the request sits in `needs_review`, so this is the approver's "the score
         /// is wrong, it is the right book" and it files exactly as a pass would have.
         /// </summary>
-        public async Task<EbookReviewResult> FileHeldImportAsync(string query)
+        public async Task<EbookReviewResult> FileHeldImportAsync(string query, int libraryId = 0)
         {
-            return await reviewCall(query, "force-file", "file the held import");
+            return await reviewCall(query, libraryId, "force-file", "file the held import");
         }
 
         /// <summary>Throw the held import away, leaving the request free to be searched again.</summary>
-        public async Task<EbookReviewResult> DiscardHeldImportAsync(string query)
+        public async Task<EbookReviewResult> DiscardHeldImportAsync(string query, int libraryId = 0)
         {
-            return await reviewCall(query, "discard-import", "discard the held import");
+            return await reviewCall(query, libraryId, "discard-import", "discard the held import");
         }
 
-        private async Task<EbookReviewResult> reviewCall(string query, string action, string description)
+        private async Task<EbookReviewResult> reviewCall(string query, int libraryId, string action, string description)
         {
-            if (!_requestIds.TryGetValue(query ?? string.Empty, out var requestId))
+            var key = RequestKey(query, libraryId);
+            if (!_requestIds.TryGetValue(key, out var requestId))
                 return new EbookReviewResult { Ok = false, Detail = "that request is no longer tracked" };
 
             var settings = _settingsProvider.Provider();
@@ -595,7 +642,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
             // a filed import is on the shelf; a discarded one is open again
             if (action == "force-file")
-                _requestIds.TryRemove(query, out _);
+                _requestIds.TryRemove(key, out _);
 
             return new EbookReviewResult { Ok = true, Query = query, Title = title, Detail = status };
         }
@@ -637,7 +684,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             _logger.LogInformation($"Grabbed release \"{release.Title}\" for request {release.RequestId}");
             _releases.TryRemove(releaseId, out _);
 
-            return new EbookGrabResult { Ok = true, Query = release.Query, Title = release.Title };
+            return new EbookGrabResult { Ok = true, Query = release.Query, Title = release.Title, LibraryId = release.LibraryId };
         }
 
         private Ebook ToEbook(JObject candidate, string query, bool available)

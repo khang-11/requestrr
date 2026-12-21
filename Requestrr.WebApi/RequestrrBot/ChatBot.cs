@@ -593,6 +593,10 @@ namespace Requestrr.WebApi.RequestrrBot
                         // "try another release" on a held import
                         await HandleEbookHeldImportAsync(e, file: false);
                     }
+                    else if (e.Id.ToLower().StartsWith("ebl/"))
+                    {
+                        await HandleEbookLibraryPickAsync(e);
+                    }
                     else if (e.Id.ToLower().StartsWith("ebs"))
                     {
                         var parts = e.Id.Split("/").Skip(1).ToArray();
@@ -1477,7 +1481,7 @@ namespace Requestrr.WebApi.RequestrrBot
         {
             var parts = e.Id.Split('/');
             var queryId = parts.Length > 2 ? parts[2] : null;
-            var query = Ebooks.EbookProgressWatcher.QueryForId(queryId);
+            var hasQuery = Ebooks.EbookProgressWatcher.TryGetQuery(queryId, out var query, out var libraryId);
 
             IEbookRequestReview review = null;
             try
@@ -1489,7 +1493,7 @@ namespace Requestrr.WebApi.RequestrrBot
                 _logger.LogWarning(ex, "ebook review source unavailable");
             }
 
-            if (review == null || string.IsNullOrWhiteSpace(query))
+            if (review == null || !hasQuery || string.IsNullOrWhiteSpace(query))
             {
                 await EditInteractionAsync(e, "That review is no longer open — ask me again.");
                 return;
@@ -1498,8 +1502,8 @@ namespace Requestrr.WebApi.RequestrrBot
             await EditInteractionAsync(e, file ? "📥 Filing it…" : "🔄 Discarding it…");
 
             var result = file
-                ? await review.FileHeldImportAsync(query)
-                : await review.DiscardHeldImportAsync(query);
+                ? await review.FileHeldImportAsync(query, libraryId)
+                : await review.DiscardHeldImportAsync(query, libraryId);
 
             if (result == null || !result.Ok)
             {
@@ -1519,7 +1523,7 @@ namespace Requestrr.WebApi.RequestrrBot
 
             // discarded: straight back to the release picker for a second opinion
             var picker = _ebookWorkflowFactory.CreateReleasePicker(_currentSettings);
-            var releases = picker == null ? null : await picker.GetReleasesAsync(query);
+            var releases = picker == null ? null : await picker.GetReleasesAsync(query, libraryId);
 
             if (releases == null || releases.Count == 0)
             {
@@ -1600,7 +1604,44 @@ namespace Requestrr.WebApi.RequestrrBot
             await EditInteractionAsync(e, $"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)");
 
             if (hasRequester)
-                _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, requester);
+                _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, requester, result.LibraryId);
+        }
+
+        /// <summary>
+        /// Save the BookOrbit library picked for this Discord server. Only someone
+        /// with Manage Server (or the owner) may pick, checked again on the click so a
+        /// stale picker cannot be used by someone who lost the permission.
+        /// </summary>
+        private async Task HandleEbookLibraryPickAsync(ComponentInteractionCreateEventArgs e)
+        {
+            if (e.Guild == null || e.Values == null || !e.Values.Any())
+                return;
+
+            var member = await e.Guild.GetMemberAsync(e.User.Id);
+            if (member == null || !(member.IsOwner || member.Permissions.HasFlag(Permissions.ManageGuild)))
+            {
+                await EditInteractionAsync(e, "Only someone with the **Manage Server** permission can choose this server's library.");
+                return;
+            }
+
+            if (!int.TryParse(e.Values.First(), out var libraryId))
+            {
+                await EditInteractionAsync(e, "That library is no longer available — run `/request ebook-library` again.");
+                return;
+            }
+
+            var libraries = await _ebookWorkflowFactory.GetLibrariesAsync();
+            var library = libraries.FirstOrDefault(candidate => candidate.Id == libraryId);
+
+            if (library == null)
+            {
+                await EditInteractionAsync(e, "That library no longer exists in BookOrbit — run `/request ebook-library` again.");
+                return;
+            }
+
+            GuildEbookLibraries.Set(e.Guild.Id.ToString(), library.Id, library.Name);
+
+            await EditInteractionAsync(e, $"✅ Ebook requests in this server now go to **{library.Name}**. Run `/request ebook` again to request a book.");
         }
 
 

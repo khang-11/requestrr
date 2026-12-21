@@ -140,9 +140,11 @@ namespace Requestrr.WebApi.RequestrrBot
             code = code.Replace("[REQUEST_AUDIOBOOK_TITLE_OPTION_NAME]", "title");
             code = code.Replace("[REQUEST_AUDIOBOOK_TITLE_OPTION_DESCRIPTION]", "Title (and optionally the author) of the audiobook");
 
-            code = code.Replace("[REQUEST_EBOOK_TITLE_DESCRIPTION]", "Search ebook indexers and request a book for Calibre-Web");
+            code = code.Replace("[REQUEST_EBOOK_TITLE_DESCRIPTION]", "Request a book into this server's BookOrbit library");
             code = code.Replace("[REQUEST_EBOOK_TITLE_OPTION_NAME]", "title");
             code = code.Replace("[REQUEST_EBOOK_TITLE_OPTION_DESCRIPTION]", "Title (and optionally the author) of the book");
+            code = code.Replace("[REQUEST_EBOOK_LIBRARY_NAME]", "ebook-library");
+            code = code.Replace("[REQUEST_EBOOK_LIBRARY_DESCRIPTION]", "Choose the BookOrbit library this server's ebook requests go to");
 
 
             code = code.Replace("[REQUEST_PING_NAME]", Language.Current.DiscordCommandPingRequestName);
@@ -476,7 +478,9 @@ namespace Requestrr.WebApi.RequestrrBot
         {
             var categories = new[] { new Category { Id = 0, Name = "ebook" } };
 
-            return GenerateCategories("[EBOOK_COMMAND_START]", "[EBOOK_COMMAND_END]", string.Empty, string.Empty, "[EBOOK_CATEGORY_ID]", "[REQUEST_EBOOK_TITLE_NAME]", string.Empty, string.Empty, categories, code, commandList, slashCommand);
+            var generated = GenerateCategories("[EBOOK_COMMAND_START]", "[EBOOK_COMMAND_END]", string.Empty, string.Empty, "[EBOOK_CATEGORY_ID]", "[REQUEST_EBOOK_TITLE_NAME]", string.Empty, string.Empty, categories, code, commandList, slashCommand);
+            commandList.Add($"{slashCommand} ebook-library");
+            return generated;
         }
 
 

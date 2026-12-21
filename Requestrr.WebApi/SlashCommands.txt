@@ -177,15 +177,29 @@ namespace Requestrr.WebApi.RequestrrBot
             {
                 try
                 {
-                    var settings = _serviceProvider.Get<DiscordSettingsProvider>().Provide();
-                    await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral(settings.AutomaticallyPurgeCommandMessages).WithContent(Language.Current.DiscordCommandSending));
-
                     var workFlow = _serviceProvider.Get<EbookWorkflowFactory>().CreateRequestingWorkflow(ctx.Interaction, [EBOOK_CATEGORY_ID]);
                     await workFlow.SearchEbooksAsync(title.Trim());
                 }
                 catch (System.Exception ex)
                 {
                     _logger.LogError(ex, $"Error while searching ebooks for {title} : " + ex.Message);
+                    try { await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral(true).WithContent("Could not start that search — try again in a moment.")); } catch { }
+                }
+            }
+
+            [SlashCommand("[REQUEST_EBOOK_LIBRARY_NAME]", "[REQUEST_EBOOK_LIBRARY_DESCRIPTION]")]
+            [RequireRoles(new ulong[] { [REQUIRED_EBOOK_ROLE_IDS] })]
+            [RequireChannels(new ulong[] { [REQUIRED_CHANNEL_IDS] })]
+            public async Task EbookLibrary(InteractionContext ctx)
+            {
+                try
+                {
+                    await _serviceProvider.Get<EbookWorkflowFactory>().ShowLibrarySetupAsync(ctx.Interaction);
+                }
+                catch (System.Exception ex)
+                {
+                    _logger.LogError(ex, "Error while choosing the ebook library: " + ex.Message);
+                    try { await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().AsEphemeral(true).WithContent("Could not load the libraries — try again in a moment.")); } catch { }
                 }
             }
             [EBOOK_COMMAND_END]
