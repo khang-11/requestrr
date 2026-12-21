@@ -8,7 +8,9 @@ using Requestrr.WebApi.RequestrrBot.DownloadClients.ProwlarrEbooks;
 using Requestrr.WebApi.RequestrrBot.Notifications;
 using Requestrr.WebApi.RequestrrBot.Notifications.Ebooks;
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Requestrr.WebApi.RequestrrBot.Ebooks
 {
@@ -19,6 +21,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private readonly EbooksNotificationsRepository _notificationsRepository;
         private readonly ProwlarrEbookClient _prowlarrEbookClient;
         private readonly BookOrbitEbookClient _bookOrbitEbookClient;
+        private readonly IEbookLibraryCatalog _libraryCatalog;
         private readonly EbookProgressWatcher _progressWatcher;
 
         public EbookWorkflowFactory(
@@ -32,23 +35,46 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             _notificationsRepository = ebooksNotificationsRepository;
             _prowlarrEbookClient = prowlarrEbookClient;
             _bookOrbitEbookClient = bookOrbitEbookClient;
+            _libraryCatalog = bookOrbitEbookClient as IEbookLibraryCatalog;
             _progressWatcher = progressWatcher;
         }
 
         public EbookRequestingWorkflow CreateRequestingWorkflow(DiscordInteraction interaction, int categoryId)
         {
             DiscordSettings settings = _settingsProvider.Provide();
+            var guildId = interaction?.GuildId?.ToString();
+            var library = GuildEbookLibraries.Get(guildId);
 
             return new EbookRequestingWorkflow(
                 new EbookUserRequester(
                     interaction.User.Id.ToString(),
                     interaction.User.Username),
                 categoryId,
+                guildId,
+                library,
                 GetEbookClient<IEbookSearcher>(settings),
                 GetEbookClient<IEbookRequester>(settings),
-                new DiscordEbookUserInterface(interaction),
+                _libraryCatalog,
+                new DiscordEbookUserInterface(interaction, settings.AutomaticallyPurgeCommandMessages),
                 _notificationsRepository,
                 _progressWatcher);
+        }
+
+        /// <summary>The BookOrbit libraries the /request ebook-library picker offers.</summary>
+        public async Task<IReadOnlyList<EbookLibrary>> GetLibrariesAsync()
+        {
+            return _libraryCatalog == null
+                ? Array.Empty<EbookLibrary>()
+                : await _libraryCatalog.GetLibrariesAsync();
+        }
+
+        /// <summary>Show the library picker for the /request ebook-library command.</summary>
+        public async Task ShowLibrarySetupAsync(DiscordInteraction interaction)
+        {
+            DiscordSettings settings = _settingsProvider.Provide();
+            var libraries = await GetLibrariesAsync();
+            var userInterface = new DiscordEbookUserInterface(interaction, settings.AutomaticallyPurgeCommandMessages);
+            await userInterface.ShowLibrarySetupAsync(libraries);
         }
 
         public EbookNotificationEngine CreateEbookNotificationEngine(DiscordClient client, ILogger logger)

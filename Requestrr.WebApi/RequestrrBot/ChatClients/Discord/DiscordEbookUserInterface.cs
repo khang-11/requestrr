@@ -24,12 +24,108 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
     public class DiscordEbookUserInterface : IEbookUserInterface
     {
         private const string SelectPrefix = "EbS";
+        private const string LibraryPrefix = "EbL";
 
         private readonly DiscordInteraction _interactionContext;
+        private readonly bool _ephemeral;
+        private bool _isFirstResponse;
 
-        public DiscordEbookUserInterface(DiscordInteraction interactionContext)
+        public DiscordEbookUserInterface(DiscordInteraction interactionContext, bool ephemeral = false)
         {
             _interactionContext = interactionContext;
+            _ephemeral = ephemeral;
+            // A slash command has not been answered yet; a component interaction was
+            // already acknowledged with DeferredMessageUpdate by ChatBot.
+            _isFirstResponse = interactionContext.Type == InteractionType.ApplicationCommand;
+        }
+
+        public async Task BeginSearchAsync()
+        {
+            if (!_isFirstResponse)
+            {
+                await _interactionContext.EditOriginalResponseAsync(
+                    new DiscordWebhookBuilder().WithContent("🔎 Searching…"));
+                return;
+            }
+
+            _isFirstResponse = false;
+            await _interactionContext.CreateResponseAsync(
+                InteractionResponseType.ChannelMessageWithSource,
+                new DiscordInteractionResponseBuilder().AsEphemeral(_ephemeral).WithContent("🔎 Searching…"));
+        }
+
+        public async Task ShowLibrarySetupAsync(IReadOnlyList<EbookLibrary> libraries)
+        {
+            if (_interactionContext.Guild == null)
+            {
+                await RespondSetupAsync("Ebook requests need a Discord server — run `/request ebook` there so its library can be configured.", null);
+                return;
+            }
+
+            var canConfigure = false;
+            try
+            {
+                var member = await _interactionContext.Guild.GetMemberAsync(_interactionContext.User.Id);
+                canConfigure = member != null && (member.IsOwner || member.Permissions.HasFlag(Permissions.ManageGuild));
+            }
+            catch
+            {
+                canConfigure = false;
+            }
+
+            if (!canConfigure)
+            {
+                await RespondSetupAsync(
+                    "This server has no ebook library configured yet. Someone with the **Manage Server** permission needs to run `/request ebook` or `/request ebook-library` first.",
+                    null);
+                return;
+            }
+
+            if (libraries == null || libraries.Count == 0)
+            {
+                await RespondSetupAsync(
+                    "No BookOrbit libraries were returned — check that the bot's BookOrbit API key works, then try again.",
+                    null);
+                return;
+            }
+
+            var options = libraries.Take(25)
+                .Select(library => new DiscordSelectComponentOption(library.Name, library.Id.ToString(), $"Library #{library.Id}"))
+                .ToList();
+
+            var select = new DiscordSelectComponent(
+                $"{LibraryPrefix}/{_interactionContext.User.Id}",
+                "Choose the library for this server",
+                options);
+
+            await RespondSetupAsync(
+                "Choose the BookOrbit library this server's ebook requests should go into:",
+                new DiscordComponent[] { select });
+        }
+
+        public async Task WarnNoGuildAsync()
+        {
+            await RespondSetupAsync("Ebook requests need a Discord server — run `/request ebook` there so its library can be configured.", null);
+        }
+
+        private async Task RespondSetupAsync(string content, DiscordComponent[] components)
+        {
+            if (_isFirstResponse)
+            {
+                _isFirstResponse = false;
+                var builder = new DiscordInteractionResponseBuilder().AsEphemeral(true).WithContent(content);
+                if (components != null && components.Length > 0)
+                    builder.AddComponents(components);
+
+                await _interactionContext.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, builder);
+                return;
+            }
+
+            var webhook = new DiscordWebhookBuilder().WithContent(content);
+            if (components != null && components.Length > 0)
+                webhook.AddComponents(components);
+
+            await _interactionContext.EditOriginalResponseAsync(webhook);
         }
 
         public async Task ShowEbookSelectionAsync(EbookRequest request, IReadOnlyList<Ebook> ebooks, string query)

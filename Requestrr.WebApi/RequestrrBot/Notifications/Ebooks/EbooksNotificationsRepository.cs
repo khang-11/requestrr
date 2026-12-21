@@ -19,23 +19,26 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
         {
             public string UserId { get; }
             public string Query { get; }
+            public int LibraryId { get; }
 
-            public Notification(string userId, string query)
+            public Notification(string userId, string query, int libraryId)
             {
                 UserId = userId;
                 Query = query;
+                LibraryId = libraryId;
             }
 
             public override bool Equals(object obj)
             {
                 return obj is Notification notification &&
                     UserId == notification.UserId &&
-                    Query == notification.Query;
+                    Query == notification.Query &&
+                    LibraryId == notification.LibraryId;
             }
 
             public override int GetHashCode()
             {
-                return HashCode.Combine(UserId, Query);
+                return HashCode.Combine(UserId, Query, LibraryId);
             }
         }
 
@@ -50,41 +53,43 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
             {
                 foreach (var notification in stored)
                 {
+                    // pre-library entries have no LibraryId; 0 means "any library"
+                    var libraryId = notification.LibraryId != null ? (int)notification.LibraryId : 0;
                     foreach (var query in notification.EbookQueries)
                     {
-                        _notifications.Add(new Notification(notification.UserId.ToString(), (string)query));
+                        _notifications.Add(new Notification(notification.UserId.ToString(), (string)query, libraryId));
                     }
                 }
             }
         }
 
-        public void AddNotification(string userId, string query)
+        public void AddNotification(string userId, string query, int libraryId = 0)
         {
             if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(query))
                 return;
 
             lock (_lock)
             {
-                if (_notifications.Add(new Notification(userId, query)))
+                if (_notifications.Add(new Notification(userId, query, libraryId)))
                     Save();
             }
         }
 
-        public void RemoveNotification(string userId, string query)
+        public void RemoveNotification(string userId, string query, int libraryId = 0)
         {
             lock (_lock)
             {
-                if (_notifications.Remove(new Notification(userId, query)))
+                if (_notifications.Remove(new Notification(userId, query, libraryId)))
                     Save();
             }
         }
 
-        public Dictionary<string, HashSet<string>> GetAllEbookNotifications()
+        public Dictionary<(string Query, int LibraryId), HashSet<string>> GetAllEbookNotifications()
         {
             lock (_lock)
             {
                 return _notifications
-                    .GroupBy(x => x.Query)
+                    .GroupBy(x => (x.Query, x.LibraryId))
                     .ToDictionary(x => x.Key, x => new HashSet<string>(x.Select(y => y.UserId)));
             }
         }
@@ -92,8 +97,8 @@ namespace Requestrr.WebApi.RequestrrBot.Notifications.Ebooks
         private void Save()
         {
             NotificationsFile.WriteEbooks(_notifications
-                .GroupBy(x => x.UserId)
-                .ToDictionary(x => x.Key, x => x.Select(y => y.Query).ToArray()));
+                .GroupBy(x => (x.UserId, x.LibraryId))
+                .Select(x => (x.Key.UserId, x.Key.LibraryId, x.Select(y => y.Query).ToArray())));
         }
     }
 }

@@ -17,8 +17,11 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
     {
         private readonly int _categoryId;
         private readonly EbookUserRequester _user;
+        private readonly string _guildId;
+        private readonly EbookLibrary _library;
         private readonly IEbookSearcher _searcher;
         private readonly IEbookRequester _requester;
+        private readonly IEbookLibraryCatalog _libraryCatalog;
         private readonly IEbookUserInterface _userInterface;
         private readonly EbooksNotificationsRepository _notificationsRepository;
         private readonly EbookProgressWatcher _progressWatcher;
@@ -26,16 +29,22 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         public EbookRequestingWorkflow(
             EbookUserRequester user,
             int categoryId,
+            string guildId,
+            EbookLibrary library,
             IEbookSearcher searcher,
             IEbookRequester requester,
+            IEbookLibraryCatalog libraryCatalog,
             IEbookUserInterface userInterface,
             EbooksNotificationsRepository notificationsRepository,
             EbookProgressWatcher progressWatcher = null)
         {
             _categoryId = categoryId;
             _user = user;
+            _guildId = guildId;
+            _library = library;
             _searcher = searcher;
             _requester = requester;
+            _libraryCatalog = libraryCatalog;
             _userInterface = userInterface;
             _notificationsRepository = notificationsRepository;
             _progressWatcher = progressWatcher;
@@ -43,11 +52,28 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
         public async Task SearchEbooksAsync(string query)
         {
+            if (string.IsNullOrWhiteSpace(_guildId))
+            {
+                await _userInterface.WarnNoGuildAsync();
+                return;
+            }
+
+            if (_library == null)
+            {
+                var libraries = _libraryCatalog == null
+                    ? new List<EbookLibrary>()
+                    : await _libraryCatalog.GetLibrariesAsync();
+                await _userInterface.ShowLibrarySetupAsync(libraries);
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(query))
             {
                 await _userInterface.WarnNoEbookFoundAsync(query ?? string.Empty);
                 return;
             }
+
+            await _userInterface.BeginSearchAsync();
 
             IReadOnlyList<Ebook> results = await _searcher.SearchEbooksAsync(CreateRequest(), query);
 
@@ -94,17 +120,17 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             // The arrival ping is the promise made by the success message; the DM is
             // the fallback for when this message can no longer be edited (bot restart,
             // message deleted), which is why both exist.
-            _notificationsRepository.AddNotification(_user.UserId, ebook.Query);
+            _notificationsRepository.AddNotification(_user.UserId, ebook.Query, _library?.Id ?? 0);
 
             var message = await _userInterface.DisplayRequestSuccessAsync(ebook);
 
             if (message != null && _progressWatcher != null && ulong.TryParse(_user.UserId, out var userId))
-                _progressWatcher.Track(message.ChannelId, message.MessageId, ebook.Query, userId);
+                _progressWatcher.Track(message.ChannelId, message.MessageId, ebook.Query, userId, _library?.Id ?? 0);
         }
 
         private EbookRequest CreateRequest()
         {
-            return new EbookRequest(_user, _categoryId);
+            return new EbookRequest(_user, _categoryId, _guildId, _library);
         }
     }
 }

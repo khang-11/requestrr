@@ -36,6 +36,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             public ulong MessageId;
             public string Query;
             public ulong UserId;
+            public int LibraryId;
             public int? RequestId;
             public DateTime StartedAt = DateTime.UtcNow;
         }
@@ -57,7 +58,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         /// Short id -> query, so a button can name a request without a Discord
         /// component id having to carry a whole title (the cap is 100 characters).
         /// </summary>
-        private static readonly ConcurrentDictionary<string, string> _queries = new ConcurrentDictionary<string, string>();
+        private static readonly ConcurrentDictionary<string, (string Query, int LibraryId)> _queries =
+            new ConcurrentDictionary<string, (string, int)>();
 
         public static string ShortQueryId(string query)
         {
@@ -66,9 +68,18 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             return Convert.ToHexString(hash).Substring(0, 10).ToLowerInvariant();
         }
 
-        public static string QueryForId(string queryId)
+        public static bool TryGetQuery(string queryId, out string query, out int libraryId)
         {
-            return queryId != null && _queries.TryGetValue(queryId, out var query) ? query : null;
+            if (queryId != null && _queries.TryGetValue(queryId, out var stored))
+            {
+                query = stored.Query;
+                libraryId = stored.LibraryId;
+                return true;
+            }
+
+            query = null;
+            libraryId = 0;
+            return false;
         }
 
         // The bot restarts its engines whenever its settings change, so Start is called
@@ -83,7 +94,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         private ILogger _logger;
 
         /// <summary>Remember a message to keep editing for this request.</summary>
-        public void Track(ulong channelId, ulong messageId, string query, ulong userId)
+        public void Track(ulong channelId, ulong messageId, string query, ulong userId, int libraryId = 0)
         {
             if (string.IsNullOrWhiteSpace(query))
                 return;
@@ -94,7 +105,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                 MessageId = messageId,
                 Query = Ebook.NormalizeQuery(query),
                 UserId = userId,
-                RequestId = _source?.RequestIdFor(Ebook.NormalizeQuery(query)),
+                LibraryId = libraryId,
+                RequestId = _source?.RequestIdFor(Ebook.NormalizeQuery(query), libraryId),
             };
 
             Persist();
@@ -115,7 +127,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             foreach (var entry in Restore())
             {
                 if (entry.RequestId.HasValue)
-                    source.Remember(entry.Query, entry.RequestId.Value);
+                    source.Remember(entry.Query, entry.RequestId.Value, entry.LibraryId);
 
                 _watches[$"{entry.ChannelId}/{entry.MessageId}"] = entry;
             }
@@ -146,7 +158,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
                         try
                         {
-                            var progress = await _source.GetProgressAsync(watch.Query);
+                            var progress = await _source.GetProgressAsync(watch.Query, watch.LibraryId);
 
                             if (progress == null)
                             {
@@ -172,7 +184,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     $"<@{watch.UserId}> 📚 **{Truncate(progress.Title, 120)}** is in the library — enjoy!");
 
                                 // the message *is* the notification now
-                                _notifications.RemoveNotification(watch.UserId.ToString(), watch.Query);
+                                _notifications.RemoveNotification(watch.UserId.ToString(), watch.Query, watch.LibraryId);
                                 _watches.TryRemove(entry.Key, out _);
                                 Persist();
                                 continue;
@@ -197,7 +209,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 // the interaction handler re-tracks it after the grab.
                                 var releases = _picker == null
                                     ? null
-                                    : await _picker.GetReleasesAsync(watch.Query);
+                                    : await _picker.GetReleasesAsync(watch.Query, watch.LibraryId);
 
                                 if (releases != null && releases.Count > 0)
                                 {
@@ -233,7 +245,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 if (progress.Percent >= 100 && _review != null)
                                 {
                                     var queryId = ShortQueryId(watch.Query);
-                                    _queries[queryId] = watch.Query;
+                                    _queries[queryId] = (watch.Query, watch.LibraryId);
 
                                     await message.ModifyAsync(new DiscordMessageBuilder()
                                         .WithContent($"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the file "
