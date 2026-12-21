@@ -133,7 +133,7 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
             var options = ebooks
                 .Take(5)
                 .Select((ebook, index) => new DiscordSelectComponentOption(
-                    $"{index + 1}. {LimitStringSize(ebook.Title)}",
+                    GetOptionLabel(ebook, index),
                     ebook.Id,
                     GetOptionDescription(ebook)))
                 .ToList();
@@ -208,6 +208,21 @@ namespace Requestrr.WebApi.RequestrrBot.ChatClients.Discord
         {
             await _interactionContext.EditOriginalResponseAsync(
                 new DiscordWebhookBuilder().WithContent("That search result has expired — run the command again to get fresh releases."));
+        }
+
+        /// <summary>
+        /// The title alone is ambiguous for a common title like "Divergent" (iTunes has
+        /// a Sarah Davids record before Veronica Roth's), so carry the author on the
+        /// main label where it cannot be missed.
+        /// </summary>
+        private static string GetOptionLabel(Ebook ebook, int index)
+        {
+            var label = $"{index + 1}. {ebook.Title}";
+
+            if (!string.IsNullOrWhiteSpace(ebook.Authors))
+                label += $" — {ebook.Authors}";
+
+            return LimitStringSize(label);
         }
 
         private static string GetOptionDescription(Ebook ebook)
