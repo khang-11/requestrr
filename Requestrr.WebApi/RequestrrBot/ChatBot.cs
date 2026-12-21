@@ -1604,7 +1604,12 @@ namespace Requestrr.WebApi.RequestrrBot
             await EditInteractionAsync(e, $"{mention}📥 **{result.Title}** — downloading (this message keeps you posted)");
 
             if (hasRequester)
+            {
+                // The picker watch was forgotten when the message was shown; a release
+                // picked from it starts a fresh arrival watch, so restore the entry too.
+                _ebookNotificationRepository.AddNotification(requester.ToString(), result.Query, result.LibraryId);
                 _ebookProgressWatcher.Track(e.Channel.Id, e.Message.Id, result.Query, requester, result.LibraryId);
+            }
         }
 
         /// <summary>

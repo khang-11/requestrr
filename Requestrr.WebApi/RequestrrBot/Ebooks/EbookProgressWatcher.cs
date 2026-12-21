@@ -51,6 +51,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         // message watching (slowly) for long enough to see that retry land.
         private static readonly TimeSpan WaitInterval = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan Ttl = TimeSpan.FromDays(30);
+        private static readonly TimeSpan QueryIdLifetime = TimeSpan.FromHours(24);
+        private const int QueryIdLimit = 200;
 
         private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
 
@@ -66,8 +68,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         /// Short id -> query, so a button can name a request without a Discord
         /// component id having to carry a whole title (the cap is 100 characters).
         /// </summary>
-        private static readonly ConcurrentDictionary<string, (string Query, int LibraryId)> _queries =
-            new ConcurrentDictionary<string, (string, int)>();
+        private static readonly ConcurrentDictionary<string, (string Query, int LibraryId, DateTime CachedAt)> _queries =
+            new ConcurrentDictionary<string, (string, int, DateTime)>();
 
         public static string ShortQueryId(string query)
         {
@@ -80,14 +82,50 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
         {
             if (queryId != null && _queries.TryGetValue(queryId, out var stored))
             {
-                query = stored.Query;
-                libraryId = stored.LibraryId;
-                return true;
+                if (DateTime.UtcNow - stored.CachedAt <= QueryIdLifetime)
+                {
+                    query = stored.Query;
+                    libraryId = stored.LibraryId;
+                    return true;
+                }
+
+                _queries.TryRemove(queryId, out _);
             }
 
             query = null;
             libraryId = 0;
             return false;
+        }
+
+        /// <summary>
+        /// Drop a watch and its pending notification. Every terminal path uses this so
+        /// ignored or failed requests do not leave entries in memory or notifications.json.
+        /// </summary>
+        private void Forget(string key, Watch watch)
+        {
+            _watches.TryRemove(key, out _);
+            try
+            {
+                _notifications?.RemoveNotification(watch.UserId.ToString(), watch.Query, watch.LibraryId);
+            }
+            catch
+            {
+                // notification persistence is best effort
+            }
+            Persist();
+        }
+
+        private static void RememberQueryId(string queryId, Watch watch)
+        {
+            _queries[queryId] = (watch.Query, watch.LibraryId, DateTime.UtcNow);
+            var cutoff = DateTime.UtcNow - QueryIdLifetime;
+            foreach (var entry in _queries.Where(x => x.Value.CachedAt < cutoff).ToList())
+                _queries.TryRemove(entry.Key, out _);
+            if (_queries.Count > QueryIdLimit)
+            {
+                foreach (var entry in _queries.OrderBy(x => x.Value.CachedAt).Take(_queries.Count - QueryIdLimit).ToList())
+                    _queries.TryRemove(entry.Key, out _);
+            }
         }
 
         // The bot restarts its engines whenever its settings change, so Start is called
@@ -159,8 +197,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
                         if (DateTime.UtcNow - watch.StartedAt > Ttl)
                         {
-                            _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                            Forget(entry.Key, watch);
                             continue;
                         }
 
@@ -173,9 +210,8 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
                             if (progress == null)
                             {
-                                // the client lost the request (restart); leave it to the DM engine
-                                _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                // the client lost the request (restart or deleted in BookOrbit)
+                                Forget(entry.Key, watch);
                                 continue;
                             }
 
@@ -184,8 +220,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
 
                             if (message == null)
                             {
-                                _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                Forget(entry.Key, watch);
                                 continue;
                             }
 
@@ -195,9 +230,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     $"<@{watch.UserId}> 📚 **{Truncate(progress.Title, 120)}** is in the library — enjoy!");
 
                                 // the message *is* the notification now
-                                _notifications.RemoveNotification(watch.UserId.ToString(), watch.Query, watch.LibraryId);
-                                _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                Forget(entry.Key, watch);
                                 continue;
                             }
 
@@ -207,8 +240,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     $"<@{watch.UserId}> **{Truncate(progress.Title, 120)}** — the request failed{Detail(progress)}. "
                                     + "Ask me again and I will look for another release.");
 
-                                _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                Forget(entry.Key, watch);
                                 continue;
                             }
 
@@ -242,8 +274,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                             + "enough to grab automatically. Pick the release you want:")
                                         .AddComponents(select));
 
-                                    _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                    Forget(entry.Key, watch);
                                     continue;
                                 }
 
@@ -256,7 +287,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 if (progress.Percent >= 100 && _review != null)
                                 {
                                     var queryId = ShortQueryId(watch.Query);
-                                    _queries[queryId] = (watch.Query, watch.LibraryId);
+                                    RememberQueryId(queryId, watch);
 
                                     await message.ModifyAsync(new DiscordMessageBuilder()
                                         .WithContent($"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the file "
@@ -266,8 +297,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                             new DiscordButtonComponent(ButtonStyle.Success, $"Ebf/{watch.UserId}/{queryId}", "File it anyway"),
                                             new DiscordButtonComponent(ButtonStyle.Secondary, $"Ebd/{watch.UserId}/{queryId}", "Try another release")));
 
-                                    _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                                    Forget(entry.Key, watch);
                                     continue;
                                 }
 
@@ -307,8 +337,7 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                         catch (Exception ex)
                         {
                             _logger?.LogDebug(ex, "Ebook progress update failed for \"" + watch.Query + "\"");
-                            _watches.TryRemove(entry.Key, out _);
-                                Persist();
+                            Forget(entry.Key, watch);
                         }
                     }
                 }
