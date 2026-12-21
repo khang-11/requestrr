@@ -39,10 +39,18 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
             public int LibraryId;
             public int? RequestId;
             public DateTime StartedAt = DateTime.UtcNow;
+            /// <summary>When the next slow poll is due while waiting for BookOrbit's own retry.</summary>
+            public DateTime? NextPollAt;
+            /// <summary>The last "waiting for a retry" text, so the message is not edited every poll.</summary>
+            public string WaitingMessage;
         }
 
         private static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
-        private static readonly TimeSpan Ttl = TimeSpan.FromHours(2);
+        // BookOrbit hands a request back to `approved` when a search finds nothing and
+        // searches it again on its own schedule. A hand-back is not terminal, so keep the
+        // message watching (slowly) for long enough to see that retry land.
+        private static readonly TimeSpan WaitInterval = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan Ttl = TimeSpan.FromDays(30);
 
         private readonly ConcurrentDictionary<string, Watch> _watches = new ConcurrentDictionary<string, Watch>();
 
@@ -156,6 +164,9 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                             continue;
                         }
 
+                        if (watch.NextPollAt.HasValue && DateTime.UtcNow < watch.NextPollAt.Value)
+                            continue;
+
                         try
                         {
                             var progress = await _source.GetProgressAsync(watch.Query, watch.LibraryId);
@@ -260,12 +271,19 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                     continue;
                                 }
 
-                                await message.ModifyAsync(
-                                    $"<@{watch.UserId}> ⚠️ **{Truncate(progress.Title, 120)}** — the source returned "
-                                    + "no releases for it. Ask me again with a different spelling, or in BookOrbit → "
-                                    + "Requests to search it by hand.");
+                                // BookOrbit's own periodic re-search will try this request again;
+                                // keep watching slowly so the message turns into the arrival
+                                // notice if the retry finds the book.
+                                var waiting = $"<@{watch.UserId}> ⏳ **{Truncate(progress.Title, 120)}** — no release "
+                                    + $"found this time{Detail(progress)}. BookOrbit will look again automatically; "
+                                    + "I'll update this message when it arrives.";
 
-                                _watches.TryRemove(entry.Key, out _);
+                                watch.NextPollAt = DateTime.UtcNow + WaitInterval;
+                                if (!string.Equals(watch.WaitingMessage, waiting, StringComparison.Ordinal))
+                                {
+                                    await message.ModifyAsync(waiting);
+                                    watch.WaitingMessage = waiting;
+                                }
                                 Persist();
                                 continue;
                             }
@@ -275,6 +293,13 @@ namespace Requestrr.WebApi.RequestrrBot.Ebooks
                                 : progress.State == EbookProgressState.Importing
                                     ? "downloaded — importing into the library"
                                     : "looking for a release";
+
+                            if (watch.NextPollAt.HasValue || watch.WaitingMessage != null)
+                            {
+                                watch.NextPollAt = null;
+                                watch.WaitingMessage = null;
+                                Persist();
+                            }
 
                             await message.ModifyAsync(
                                 $"<@{watch.UserId}> 📥 **{Truncate(progress.Title, 120)}** — {state} (updates every 15s)");
