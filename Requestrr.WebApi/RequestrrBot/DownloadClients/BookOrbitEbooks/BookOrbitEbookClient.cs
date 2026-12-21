@@ -39,8 +39,15 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
     /// </summary>
     public class BookOrbitEbookClient : IEbookSearcher, IEbookRequester, IEbookProgressSource, IEbookReleasePicker, IEbookRequestReview, IEbookLibraryCatalog
     {
-        /// <summary>How long a picker selection can be redeemed for.</summary>
+        /// <summary>How long a book picker selection can be redeemed for.</summary>
         private static readonly TimeSpan CandidateCacheLifetime = TimeSpan.FromMinutes(30);
+        /// <summary>How long a release picker selection can be redeemed for.</summary>
+        private static readonly TimeSpan ReleaseCacheLifetime = TimeSpan.FromHours(1);
+        /// <summary>How long an unresolved request id is kept for progress/review paths.</summary>
+        private static readonly TimeSpan RequestIdCacheLifetime = TimeSpan.FromDays(30);
+        private const int CandidateCacheLimit = 200;
+        private const int ReleaseCacheLimit = 500;
+        private const int RequestIdCacheLimit = 1000;
 
         /// <summary>Discord caps a select-option value at 100 characters; ours are digests.</summary>
         private const int CandidateIdLength = 12;
@@ -61,15 +68,17 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// message can report progress. Keyed by library as well as query because two
         /// Discord servers with different libraries can ask for the same book.
         /// </summary>
-        private readonly ConcurrentDictionary<string, int> _requestIds = new ConcurrentDictionary<string, int>();
+        private readonly ConcurrentDictionary<string, (int RequestId, DateTime CachedAt)> _requestIds =
+            new ConcurrentDictionary<string, (int, DateTime)>();
 
         /// <summary>
         /// release digest -> what the grab needs: which request it belongs to, the
         /// indexer row and the release guid. BookOrbit resolves the download link from
-        /// those itself, so nothing here is a URL.
+        /// those itself, so nothing here is a URL. CachedAt lets PruneCache drop ignored
+        /// picker results instead of holding them for the life of the process.
         /// </summary>
-        private readonly ConcurrentDictionary<string, (int RequestId, int IndexerId, string Guid, string Query, string Title, int LibraryId)> _releases =
-            new ConcurrentDictionary<string, (int, int, string, string, string, int)>();
+        private readonly ConcurrentDictionary<string, (int RequestId, int IndexerId, string Guid, string Query, string Title, int LibraryId, DateTime CachedAt)> _releases =
+            new ConcurrentDictionary<string, (int, int, string, string, string, int, DateTime)>();
 
         /// <summary>picker id -> the candidate it stands for, and the query it answered.</summary>
         private readonly ConcurrentDictionary<string, (JObject Candidate, string Query, bool Available, DateTime CachedAt)> _candidates =
@@ -131,6 +140,8 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                 _logger.LogWarning("BookOrbit is the configured ebook client but has no hostname; see DownloadClients.BookOrbitEbooks.");
                 return new List<Ebook>();
             }
+
+            PruneCache();
 
             var normalized = Ebook.NormalizeQuery(query);
 
@@ -283,7 +294,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             var requestId = JObject.Parse(body)["request"]?["id"]?.Value<int>();
 
             if (requestId.HasValue)
-                _requestIds[RequestKey(ebook.Query, libraryId)] = requestId.Value;
+                _requestIds[RequestKey(ebook.Query, libraryId)] = (requestId.Value, DateTime.UtcNow);
 
             _logger.LogInformation($"BookOrbit is fetching {ebook.Title} for user {request?.User?.Username} (request {requestId})");
 
@@ -470,9 +481,12 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// </summary>
         public async Task<EbookProgress> GetProgressAsync(string query, int libraryId = 0)
         {
+            PruneCache();
             var key = RequestKey(query, libraryId);
-            if (!_requestIds.TryGetValue(key, out var requestId))
+            if (!_requestIds.TryGetValue(key, out var tracked))
                 return null;
+            var requestId = tracked.RequestId;
+            _requestIds[key] = (requestId, DateTime.UtcNow);
 
             var settings = _settingsProvider.Provider();
             if (settings == null)
@@ -531,6 +545,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                 case "rejected":
                 case "cancelled":
                     progress.State = EbookProgressState.Failed;
+                    _requestIds.TryRemove(key, out _);
                     break;
                 case "pending":
                 case "approved":
@@ -554,13 +569,13 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
         public int? RequestIdFor(string query, int libraryId = 0)
         {
-            return _requestIds.TryGetValue(RequestKey(query, libraryId), out var requestId) ? requestId : (int?)null;
+            return _requestIds.TryGetValue(RequestKey(query, libraryId), out var tracked) ? tracked.RequestId : (int?)null;
         }
 
         public void Remember(string query, int requestId, int libraryId = 0)
         {
             if (!string.IsNullOrWhiteSpace(query) && requestId > 0)
-                _requestIds[RequestKey(query, libraryId)] = requestId;
+                _requestIds[RequestKey(query, libraryId)] = (requestId, DateTime.UtcNow);
         }
 
         private static string RequestKey(string query, int libraryId) => $"{query ?? string.Empty}|{libraryId}";
@@ -571,8 +586,10 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// </summary>
         public async Task<IReadOnlyList<EbookRelease>> GetReleasesAsync(string query, int libraryId = 0)
         {
-            if (!_requestIds.TryGetValue(RequestKey(query, libraryId), out var requestId))
+            PruneCache();
+            if (!_requestIds.TryGetValue(RequestKey(query, libraryId), out var tracked))
                 return Array.Empty<EbookRelease>();
+            var requestId = tracked.RequestId;
 
             var settings = _settingsProvider.Provider();
             if (settings == null)
@@ -609,7 +626,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
                 var id = ShortId($"{indexerId}:{guid}");
 
-                _releases[id] = (requestId, indexerId, guid, query ?? string.Empty, title, libraryId);
+                _releases[id] = (requestId, indexerId, guid, query ?? string.Empty, title, libraryId, DateTime.UtcNow);
 
                 results.Add(new EbookRelease
                 {
@@ -643,9 +660,12 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
         private async Task<EbookReviewResult> reviewCall(string query, int libraryId, string action, string description)
         {
+            PruneCache();
             var key = RequestKey(query, libraryId);
-            if (!_requestIds.TryGetValue(key, out var requestId))
+            if (!_requestIds.TryGetValue(key, out var tracked))
                 return new EbookReviewResult { Ok = false, Detail = "that request is no longer tracked" };
+            var requestId = tracked.RequestId;
+            _requestIds[key] = (requestId, DateTime.UtcNow);
 
             var settings = _settingsProvider.Provider();
             if (settings == null)
@@ -680,6 +700,7 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
         /// <summary>Grab one release for the request the picker came from.</summary>
         public async Task<EbookGrabResult> GrabReleaseAsync(string releaseId)
         {
+            PruneCache();
             if (string.IsNullOrWhiteSpace(releaseId) || !_releases.TryGetValue(releaseId, out var release))
             {
                 _logger.LogWarning($"Release {releaseId} is no longer in the picker cache; run the search again.");
@@ -803,16 +824,36 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
 
         private void PruneCache()
         {
-            var cutoff = DateTime.UtcNow - CandidateCacheLifetime;
+            var now = DateTime.UtcNow;
 
-            foreach (var entry in _candidates.Where(x => x.Value.CachedAt < cutoff).ToList())
+            // Book picker results: 30 minutes.
+            var candidateCutoff = now - CandidateCacheLifetime;
+            foreach (var entry in _candidates.Where(x => x.Value.CachedAt < candidateCutoff).ToList())
                 _candidates.TryRemove(entry.Key, out _);
-
-            // A long-running bot should not accumulate searches nobody finished.
-            if (_candidates.Count > 200)
+            if (_candidates.Count > CandidateCacheLimit)
             {
-                foreach (var entry in _candidates.OrderBy(x => x.Value.CachedAt).Take(_candidates.Count - 200).ToList())
+                foreach (var entry in _candidates.OrderBy(x => x.Value.CachedAt).Take(_candidates.Count - CandidateCacheLimit).ToList())
                     _candidates.TryRemove(entry.Key, out _);
+            }
+
+            // Release pickers: an ignored message must not hold its releases forever.
+            var releaseCutoff = now - ReleaseCacheLifetime;
+            foreach (var entry in _releases.Where(x => x.Value.CachedAt < releaseCutoff).ToList())
+                _releases.TryRemove(entry.Key, out _);
+            if (_releases.Count > ReleaseCacheLimit)
+            {
+                foreach (var entry in _releases.OrderBy(x => x.Value.CachedAt).Take(_releases.Count - ReleaseCacheLimit).ToList())
+                    _releases.TryRemove(entry.Key, out _);
+            }
+
+            // Request ids: active progress polling refreshes them; abandoned ones expire.
+            var requestCutoff = now - RequestIdCacheLifetime;
+            foreach (var entry in _requestIds.Where(x => x.Value.CachedAt < requestCutoff).ToList())
+                _requestIds.TryRemove(entry.Key, out _);
+            if (_requestIds.Count > RequestIdCacheLimit)
+            {
+                foreach (var entry in _requestIds.OrderBy(x => x.Value.CachedAt).Take(_requestIds.Count - RequestIdCacheLimit).ToList())
+                    _requestIds.TryRemove(entry.Key, out _);
             }
         }
 
