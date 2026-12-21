@@ -141,26 +141,56 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
                 return new List<Ebook>();
 
             // The metadata providers all return the same book: collapse to one entry
-            // per work, preferring the copy that carries an ISBN (it matches best).
+            // per work, preferring the copy that carries an ISBN (it matches best),
+            // then rank by consensus. Provider order is not trustworthiness - iTunes
+            // lists a stray "Divergent" by Sarah Davids before the real one, while
+            // four providers agree on Veronica Roth.
             var chosen = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var firstSeen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var order = new List<string>();
+            var streamIndex = 0;
 
             foreach (var candidate in candidates)
             {
                 var key = WorkKey(candidate);
-                if (string.IsNullOrWhiteSpace(key))
-                    continue;
+                if (!string.IsNullOrWhiteSpace(key))
+                {
+                    if (!chosen.TryGetValue(key, out var existing))
+                    {
+                        chosen[key] = candidate;
+                        counts[key] = 1;
+                        firstSeen[key] = streamIndex;
+                        order.Add(key);
+                    }
+                    else
+                    {
+                        counts[key]++;
+                        if (string.IsNullOrWhiteSpace((string)existing["isbn13"]) && !string.IsNullOrWhiteSpace((string)candidate["isbn13"]))
+                            chosen[key] = candidate;
+                    }
+                }
 
-                if (!chosen.TryGetValue(key, out var existing))
-                {
-                    chosen[key] = candidate;
-                    order.Add(key);
-                }
-                else if (string.IsNullOrWhiteSpace((string)existing["isbn13"]) && !string.IsNullOrWhiteSpace((string)candidate["isbn13"]))
-                {
-                    chosen[key] = candidate;
-                }
+                streamIndex++;
             }
+
+            var normalizedQuery = Ebook.NormalizeQuery(query);
+            order.Sort((left, right) =>
+            {
+                var byExactTitle = ExactTitleMatch(chosen[right], normalizedQuery).CompareTo(ExactTitleMatch(chosen[left], normalizedQuery));
+                if (byExactTitle != 0)
+                    return byExactTitle;
+
+                var byConsensus = counts[right].CompareTo(counts[left]);
+                if (byConsensus != 0)
+                    return byConsensus;
+
+                var byIsbn = (!string.IsNullOrWhiteSpace((string)chosen[right]["isbn13"])).CompareTo(!string.IsNullOrWhiteSpace((string)chosen[left]["isbn13"]));
+                if (byIsbn != 0)
+                    return byIsbn;
+
+                return firstSeen[left].CompareTo(firstSeen[right]);
+            });
 
             var available = inLibrary.ContainsKey(normalized);
 
@@ -742,6 +772,18 @@ namespace Requestrr.WebApi.RequestrrBot.DownloadClients.BookOrbitEbooks
             }
 
             return Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
+        }
+
+        /// <summary>Does this candidate's title match what the user typed (possibly with an author)?</summary>
+        private static bool ExactTitleMatch(JObject candidate, string normalizedQuery)
+        {
+            if (string.IsNullOrWhiteSpace(normalizedQuery))
+                return false;
+
+            var title = Ebook.NormalizeQuery(CleanTitle((string)candidate["title"] ?? (string)candidate["displayTitle"] ?? string.Empty));
+
+            return !string.IsNullOrWhiteSpace(title)
+                && (normalizedQuery == title || normalizedQuery.StartsWith(title + " ", StringComparison.Ordinal));
         }
 
         /// <summary>One entry per work: the same book, as several providers list it.</summary>
